@@ -4676,6 +4676,7 @@ function closeGame(){
     hint.innerHTML='<span class="tri"></span>START RACE';
     hint.addEventListener('click',function(){if(gameState==='IDLE') openGame();});
     v.appendChild(hint);
+    var note=document.createElement('div');note.className='race-note';note.textContent='Game mode is desktop only';v.appendChild(note);
   }
 })();
 

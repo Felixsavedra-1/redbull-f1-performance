@@ -13,7 +13,8 @@
 
 <p align="center">
   <a href="https://felixsavedra-1.github.io/redbullracing-performance/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/launch.gif"><img src="docs/launch-light.gif" width="220" alt="Launch the live dashboard and game"></picture><br>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/launch-text.svg"><img src="docs/launch-text-light.svg" width="220" alt="click to launch"></picture></a>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/launch-text.svg"><img src="docs/launch-text-light.svg" width="220" alt="click to launch"></picture></a><br>
+  <sub>game mode is desktop only</sub>
 </p>
 
 - **Twelve seasons of results:** every Red Bull race from 2015 to 2026, 256 Grands Prix, filterable by season.
