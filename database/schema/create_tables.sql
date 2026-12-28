@@ -172,7 +172,7 @@ CREATE TABLE driver_standings (
     FOREIGN KEY (driver_id) REFERENCES drivers(driver_id)
 );
 
--- 11. LAPS TABLE (FastF1 lap-by-lap telemetry: sector times, tyre compound, stint data)
+-- 11. LAPS TABLE (OpenF1 lap-by-lap data: sector times, tyres, stints, pit stops)
 CREATE TABLE laps (
     race_id          INT NOT NULL,
     driver_id        INT NOT NULL,
@@ -184,9 +184,10 @@ CREATE TABLE laps (
     compound         VARCHAR(20),
     tyre_life        INT,
     stint            INT,
-    is_personal_best TINYINT DEFAULT 0,
     pit_in           TINYINT DEFAULT 0,
     pit_out          TINYINT DEFAULT 0,
+    pit_lane_s       DECIMAL(10, 6),
+    pit_stop_s       DECIMAL(10, 6),
     track_status     VARCHAR(10),
     PRIMARY KEY (race_id, driver_id, lap_number),
     FOREIGN KEY (race_id)   REFERENCES races(race_id),

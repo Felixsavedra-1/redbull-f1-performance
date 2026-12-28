@@ -36,6 +36,8 @@ The dashboard connects to the project's SQL database (SQLite or MySQL) and uses 
 - **Fact Tables**: `race_results`, `pit_stops`, `lap_times`
 - **Dimension Tables**: `drivers`, `constructors`, `circuits`, `races`, `status`
 
+The fact tables hold every team. For Red Bull measures, filter `constructors.constructor_ref` to `red_bull`; leave the filter off to compare against rivals.
+
 ## Setup
 
 To view or edit the dashboard:

@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS status (
     status TEXT
 );
 
--- FastF1 lap-by-lap telemetry: sector times, tyre compound, stint data.
+-- OpenF1 lap-by-lap data: sector times, tyres, stints, pit stops.
 CREATE TABLE IF NOT EXISTS laps (
     race_id          INTEGER NOT NULL,
     driver_id        INTEGER NOT NULL,
@@ -170,9 +170,10 @@ CREATE TABLE IF NOT EXISTS laps (
     compound         TEXT,
     tyre_life        INTEGER,
     stint            INTEGER,
-    is_personal_best INTEGER DEFAULT 0,
     pit_in           INTEGER DEFAULT 0,
     pit_out          INTEGER DEFAULT 0,
+    pit_lane_s       REAL,
+    pit_stop_s       REAL,
     track_status     TEXT,
     PRIMARY KEY (race_id, driver_id, lap_number),
     FOREIGN KEY (race_id)   REFERENCES races(race_id) ON DELETE RESTRICT,

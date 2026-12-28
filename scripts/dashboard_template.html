@@ -81,18 +81,24 @@ h1 span.accent{color:var(--accent)}
 .race-cta:active{transform:translateX(-50%) translateY(0);filter:brightness(.95)}
 .race-cta .tri{width:0;height:0;border-style:solid;border-width:5px 0 5px 8px;border-color:transparent transparent transparent #FCEFF1}
 .charts{padding:28px 44px 48px;display:grid;grid-template-columns:1fr;gap:28px}
-.chart-row{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.question{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:36px}
+.q-hd{grid-column:1/-1;max-width:760px}
+.q-hd h2{font-size:1.5rem;font-weight:700;letter-spacing:-.02em;color:var(--text)}
+.q-hd p{font-size:1rem;line-height:1.5;color:var(--neutral);margin-top:8px}
+.chart-section{min-width:0}
+.chart-section.wide{grid-column:1/-1}
+.how{font-size:.76rem;line-height:1.55;color:var(--neutral);margin:8px 0 10px}
+.how summary{cursor:pointer;color:var(--dim);width:max-content}
+.how summary:hover,.how summary:focus-visible{color:var(--text)}
+.how p{margin-top:6px;max-width:68ch}
 .chart-section{padding:26px 26px 16px;transition:border-color .25s ease,box-shadow .25s ease}
 .chart-section:hover{border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 28px 70px -30px rgba(0,0,0,.9)}
 .chart-label{font-size:.95rem;font-weight:600;letter-spacing:-.01em;color:var(--text)}
 .chart-cap{font-size:.74rem;color:var(--dim);margin:4px 0 6px}
-.telemetry-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;padding-top:12px}
-.telem-panel{background:var(--glass-bg-2);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:16px 18px}
-.telem-label{font-size:.74rem;font-weight:500;color:var(--dim);margin-bottom:6px;font-family:var(--font)}
 footer{margin:0 44px 28px;padding:18px 26px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 .ft-left,.ft-right{font-size:.72rem;color:var(--dim)}
 .ft-right span{color:var(--text);font-family:var(--mono)}
-@media(max-width:860px){.hero{grid-template-columns:1fr;padding:0 20px}.charts{padding:24px 20px}.chart-row{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.status-bar{margin:12px 16px 0}footer{margin:0 20px 20px}}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding:0 20px}.charts{padding:24px 20px}.question{grid-template-columns:1fr;gap:18px}.kpis{grid-template-columns:repeat(2,1fr)}.status-bar{margin:12px 16px 0}footer{margin:0 20px 20px}}
 @media(max-width:480px){h1{font-size:1.7rem}.gauges{gap:8px}.g-ring{width:92px;height:92px}.g-ring svg{width:92px;height:92px}.cluster,.chart-section{padding:20px 16px}.brand-viz{display:none}.sb-meta{display:none}.status-bar{grid-template-columns:1fr}.sb-mark{white-space:nowrap}}
 .logo-bar{display:flex;justify-content:center;padding:34px 0 14px}
 .logo-img{height:96px;display:block;filter:grayscale(1) invert(1) brightness(1.05);opacity:.9}
@@ -149,7 +155,7 @@ footer{margin:0 44px 28px;padding:18px 26px;border-radius:18px;display:flex;just
 .h-keys b,#pause-overlay b{display:inline-block;margin:0 5px 0 12px;padding:1px 7px;border-radius:4px;background:rgba(255,255,255,.16);color:#fff;font-weight:700}
 .hud-close{right:calc(26*var(--u));top:calc(172*var(--u));pointer-events:auto;background:rgba(9,10,16,.55);border:0;border-radius:calc(6*var(--u));color:#C9CDD6;font:700 calc(11*var(--u)) var(--font);letter-spacing:.06em;padding:calc(5*var(--u)) calc(10*var(--u));cursor:pointer}
 .hud-close:hover{background:#D6203F;color:#fff}
-#game-overlay:has(#map-select.active,#tire-select.active,#podium-overlay.active) #hud{opacity:0}
+#game-overlay:has(#map-select.active,#livery-select.active,#tire-select.active,#podium-overlay.active) #hud{opacity:0}
 @media(max-width:1100px){#h-foot,#grid-msg{left:45% !important}}
 .h-toast{position:absolute;left:50%;transform:translateX(-50%);z-index:10002;pointer-events:none;font:600 15px var(--font);color:#F2EEE6;background:linear-gradient(160deg,rgba(9,10,16,.82),rgba(9,10,16,.64));border-radius:9px;padding:9px 18px;max-width:52%;text-align:center}
 .h-toast em{font-style:italic;font-weight:800;margin-right:10px}
@@ -208,6 +214,15 @@ footer{margin:0 44px 28px;padding:18px 26px;border-radius:18px;display:flex;just
 .mc-tag{margin-top:10px;font-size:.6rem;letter-spacing:.18em;border-radius:3px;padding:2px 8px;color:#8FA5FF;border:1px solid #8FA5FF}
 .map-card.locked .mc-tag{color:#B9BEC8;border-color:#3A3E42}
 #ms-hint{margin-top:22px;font-size:.66rem;letter-spacing:.06em;color:#B9BEC8;text-transform:uppercase}
+#livery-select{display:none;position:absolute;inset:0;z-index:10001;background:rgba(6,5,4,.93);flex-direction:column;align-items:center;justify-content:center;font-family:var(--font);color:#ECE5D5}
+#livery-select.active{display:flex}
+#lv-title{font-size:.8rem;letter-spacing:.08em;color:#B9BEC8;margin:0 0 18px;text-transform:uppercase}
+#lv-cards{display:flex;gap:18px}
+#lv-hint{margin-top:22px;font-size:.66rem;letter-spacing:.06em;color:#B9BEC8;text-transform:uppercase}
+#livery-select .map-card{width:350px}
+#livery-select .mc-key{top:3px}
+#livery-select .mc-thumb{width:318px;height:170px;overflow:hidden;background:radial-gradient(ellipse at 50% 60%,#39404d 0%,#14161c 78%)}
+.mc-thumb canvas{width:100%;height:100%}
 #lights-bar{display:none;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:20001;gap:10px;padding:10px 18px;background:rgba(8,7,6,.92);border:1px solid #3A0A0F;border-radius:8px;pointer-events:none}
 #lights-bar.active{display:flex}
 .light-bulb{width:30px;height:30px;border-radius:50%;background:#1a0000;border:2px solid #440000;transition:background .06s,box-shadow .06s}
@@ -381,42 +396,18 @@ header{animation:fadeUp .55s ease both}
     <div id="ts-cards"></div>
     <p id="ts-hint">CLICK A COMPOUND &nbsp;&#xB7;&nbsp; OR PRESS 1 / 2 / 3</p>
   </div>
+  <div id="livery-select">
+    <h3 id="lv-title">SELECT YOUR LIVERY</h3>
+    <div id="lv-cards"></div>
+    <p id="lv-hint">CLICK A CAR &nbsp;&#xB7;&nbsp; OR PRESS 1 / 2</p>
+  </div>
   <div id="map-select">
     <h3 id="ms-title">SELECT CIRCUIT</h3>
     <div id="ms-cards"></div>
     <p id="ms-hint">CLICK TOKYO &nbsp;&#xB7;&nbsp; OR PRESS 1 / ENTER</p>
   </div>
 </div>
-<div class="charts">
-  <div class="chart-section glass">
-    <div class="chart-label">PLACEHOLDER_L1A</div>
-    <div class="chart-cap">PLACEHOLDER_L1B</div>
-    <div class="plot" id="c1"></div>
-  </div>
-  <div class="chart-row">
-    <div class="chart-section glass">
-      <div class="chart-label">PLACEHOLDER_L2A</div>
-      <div class="chart-cap">PLACEHOLDER_L2B</div>
-      <div class="plot" id="c2"></div>
-    </div>
-    <div class="chart-section glass">
-      <div class="chart-label">PLACEHOLDER_L3A</div>
-      <div class="chart-cap">PLACEHOLDER_L3B</div>
-      <div class="plot" id="c3"></div>
-    </div>
-  </div>
-  <div class="chart-section glass">
-    <div class="chart-label">PLACEHOLDER_L4A</div>
-    <div class="chart-cap">PLACEHOLDER_L4B</div>
-    <div class="plot" id="c4"></div>
-  </div>
-  <div class="chart-section glass">
-    <div class="chart-label">PLACEHOLDER_L5A</div>
-    <div class="chart-cap">PLACEHOLDER_L5B</div>
-    <div class="plot" id="c5"></div>
-  </div>
-  <div id="extra"></div>
-</div>
+<main class="charts" id="charts"></main>
 <footer class="glass">
   <div class="ft-left">Oracle Red Bull Racing &middot; Performance Analytics</div>
   <div class="ft-right">PLACEHOLDER_SOURCE &middot; Generated <span>PLACEHOLDER_TS</span></div>
@@ -467,20 +458,32 @@ GAME_F1FX_JS</script>
   var s4=new THREE.DirectionalLight(0xbcd0ff,0.55); s4.position.set(1,4,-7); scene.add(s4);
 
   var PI=Math.PI;
-  // True Red Bull palette: near-black race navy base, red + yellow accents.
-  var FX=window.F1FX,BODY=0x19213F,ACCENT=0xD40F2B,YEL=0xFFC906;
+  var FX=window.F1FX;
   // Studio hero render shares the exact in-game chassis (F1FX.buildChassis) at full
   // detail; passing no envMap means it reflects scene.environment. buildChassis already
   // runs the cast/receive-shadow traverse, so we don't repeat it here.
-  var car=FX.buildChassis({bodyColor:BODY,accentColor:ACCENT,accent2:YEL,carNum:1,detailed:true});
+  function studioCar(id){
+  var lv=FX.LIVERIES[id],car=FX.buildChassis({bodyColor:lv.body,accentColor:lv.red,accent2:lv.yel,carNum:1,detailed:true,team:id});
   car.traverse(function(o){(o.material?[].concat(o.material):[]).forEach(function(m){  // rubber and floor are tuned for dusk; the studio lights are harder
     if(m.color&&!m.map&&!m._st&&Math.max(m.color.r,m.color.g,m.color.b)<0.12){m._st=1;m.color.multiplyScalar(0.45);}});});
   // Studio-only: the hero sits under a bright softbox env. Keep metals reflective but hold the
   // painted/carbon shells back so the softbox reads as deep lacquer, not blown-out plastic.
   car.traverse(function(o){if(o.isMesh&&o.material&&'envMapIntensity' in o.material){o.material.envMapIntensity=(o.material===car.userData.bodyMat)?0.72:(o.material.metalness>0.6?1.25:1.18);}});
+  return car;
+  }
+  var car=studioCar('RBR');
   scene.add(car); car.rotation.y=PI/6;
 
-  window._f1Showcase={canvas:c,renderer:renderer,camera:cam,car:car};
+  // One still of the studio car in another livery, for the game's livery cards.
+  function still(id,w,h){
+    var out=document.createElement('canvas'),o=studioCar(id),k=cam.clone(),cw=renderer.domElement.width,ch=renderer.domElement.height;
+    out.width=w;out.height=h;k.fov=24;k.aspect=cw/ch;k.updateProjectionMatrix();
+    o.rotation.y=PI/6;o.translateX(-0.45);car.visible=false;scene.add(o);renderer.render(scene,k);
+    var s=Math.max(w/cw,h/ch);out.getContext('2d').drawImage(renderer.domElement,(w-cw*s)/2,(h-ch*s)/2,cw*s,ch*s);
+    scene.remove(o);car.visible=true;renderer.render(scene,cam);
+    return out;
+  }
+  window._f1Showcase={canvas:c,renderer:renderer,camera:cam,car:car,studioCar:studioCar,still:still};
 
   function animate(){requestAnimationFrame(animate);car.rotation.y+=0.0032;renderer.render(scene,cam);}
   animate();
@@ -492,19 +495,6 @@ GAME_F1FX_JS</script>
 </script>
 <script>
 GAME_MAIN_JS(function(){
-  if(!('IntersectionObserver' in window)) return;
-  var els=[].slice.call(document.querySelectorAll('.charts .chart-section'));
-  els.forEach(function(el){el.classList.add('reveal');});
-  var io=new IntersectionObserver(function(es){
-    es.forEach(function(en){
-      if(!en.isIntersecting) return;
-      io.unobserve(en.target);
-      en.target.classList.add('in');
-    });
-  },{threshold:0.08,rootMargin:'0px 0px -40px 0px'});
-  els.forEach(function(el){io.observe(el);});
-})();
-(function(){
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
   function fillArc(a){
     if(reduce) return;
@@ -545,33 +535,42 @@ GAME_MAIN_JS(function(){
   if(!src||typeof Plotly==='undefined') return;
   var V=JSON.parse(src.textContent), sel=document.getElementById('season');
   var CFG={displayModeBar:'hover',scrollZoom:false,responsive:true};
-  var CHARTS=['c1','c2','c3','c4','c5'];
+  var root=document.getElementById('charts');
+  var reveal=('IntersectionObserver' in window)?new IntersectionObserver(function(es){
+    es.forEach(function(en){ if(en.isIntersecting){ reveal.unobserve(en.target); en.target.classList.add('in'); } });
+  },{threshold:0.08,rootMargin:'0px 0px -40px 0px'}):null;
   function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt)e.textContent=txt;return e;}
   function draw(box,fig){
     // Plotly drops layout.height when it resizes, so the box holds it and Plotly gets a copy.
     box.style.height=fig.layout.height+'px';
-    Plotly.react(box,fig.data,Object.assign({},fig.layout),CFG);
+    var lay=Object.assign({},fig.layout), x=lay.xaxis, thin=function(v,i){return i%4===0;};
+    if(innerWidth<600&&x&&x.tickvals&&x.tickvals.length>12)
+      lay.xaxis=Object.assign({},x,{tickvals:x.tickvals.filter(thin),ticktext:x.ticktext.filter(thin)});
+    Plotly.react(box,fig.data,lay,CFG);
   }
   function render(key){
     var v=V[key]||V.All;
-    CHARTS.forEach(function(id){
-      var box=document.getElementById(id), sec=box.closest('.chart-section'), f=v.figs[id];
-      sec.querySelector('.chart-label').textContent=v.labels[id][0];
-      sec.querySelector('.chart-cap').textContent=v.labels[id][1];
-      draw(box,f);
-    });
-    var ex=document.getElementById('extra');
-    [].forEach.call(ex.querySelectorAll('.js-plotly-plot'),function(p){Plotly.purge(p);});
-    ex.innerHTML='';
+    var first=!root.firstChild;
+    [].forEach.call(root.querySelectorAll('.js-plotly-plot'),function(p){Plotly.purge(p);});
+    root.innerHTML='';
     v.sections.forEach(function(s){
-      var sec=el('div','chart-section glass'), row=el('div','telemetry-row');
-      sec.appendChild(el('div','chart-label',s.label));
-      sec.appendChild(el('div','chart-cap',s.caption));
-      sec.appendChild(row); ex.appendChild(sec);
+      var q=el('section','question'), hd=el('div','q-hd');
+      hd.appendChild(el('h2','',s.title));
+      if(s.headline) hd.appendChild(el('p','',s.headline));
+      q.appendChild(hd); root.appendChild(q);
       s.panels.forEach(function(p){
-        var pan=el('div','telem-panel'), box=el('div');
-        pan.appendChild(el('div','telem-label',p.label)); pan.appendChild(box); row.appendChild(pan);
+        var sec=el('div','chart-section glass'+(p.wide?' wide':'')), box=el('div','plot');
+        sec.appendChild(el('div','chart-label',p.label));
+        sec.appendChild(el('div','chart-cap',p.caption));
+        sec.appendChild(box);
+        if(p.how){
+          var how=el('details','how');
+          how.appendChild(el('summary','','How this is calculated'));
+          how.appendChild(el('p','',p.how)); sec.appendChild(how);
+        }
+        q.appendChild(sec);
         draw(box,p.fig);
+        if(first&&reveal){ sec.classList.add('reveal'); reveal.observe(sec); }
       });
     });
     var cl=document.querySelector('.cluster');

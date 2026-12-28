@@ -179,7 +179,7 @@ SCHEMA_CONTRACTS: dict[str, dict[str, list[str]]] = {
         "numeric": [
             "race_id", "driver_id", "lap_number",
             "lap_time_s", "sector1_s", "sector2_s", "sector3_s",
-            "tyre_life", "stint", "is_personal_best", "pit_in", "pit_out",
+            "tyre_life", "stint", "pit_in", "pit_out", "pit_lane_s", "pit_stop_s",
         ],
         "string": ["compound", "track_status"],
         "constraints": {

@@ -7,7 +7,7 @@ select
     count(*) filter (where res.position = 1)         as wins,
     count(*) filter (where res.position <= 3)        as podiums,
     round(avg(res.position_order) filter (where not res.is_dnf), 1) as avg_finish,
-    count(*) filter (where res.is_dnf)               as dnfs,
+    count(*) filter (where res.is_dnf and res.position_text <> 'W') as dnfs,
     min(r.season)                                    as from_season,
     max(r.season)                                    as to_season
 from {{ ref('stg_results') }} res

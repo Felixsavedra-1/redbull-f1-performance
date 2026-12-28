@@ -10,9 +10,9 @@ models:
         tests: [not_null]
 
   - name: pit_stop_efficiency
-    description: "Per-driver pit stop timing metrics by season, including standard deviation"
+    description: "Per-driver pit lane time by season, compared with the field in the same race"
     columns:
-      - name: avg_stop_ms
+      - name: median_vs_field_ms
         tests: [not_null]
 
   - name: championship_progression

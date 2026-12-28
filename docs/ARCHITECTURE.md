@@ -20,7 +20,7 @@ scripts/transform_data.py
 data/processed/*_clean.csv
         |
         v
-scripts/load_data.py                     FastF1 (lap-by-lap telemetry)
+scripts/load_data.py                     OpenF1 (lap-by-lap data, 2023 on)
         |                                            |
         v                                            v
         +------------->  DuckDB / SQLite / MySQL  <--+  scripts/extract_telemetry.py (laps table)
@@ -49,7 +49,7 @@ facts
   sprint_results
   qualifying
   pit_stops
-  laps                  (FastF1 telemetry: sector times, tyre compound, stint)
+  laps                  (OpenF1: lap and sector times, tyres, pit stops, track state)
   constructor_standings
   driver_standings
 ```

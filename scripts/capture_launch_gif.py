@@ -1,5 +1,5 @@
 """
-Capture the README launch button: the dashboard's studio car, cut out and spinning.
+Capture the README launch button: the studio car in the Japan livery, cut out and spinning.
 Usage: python scripts/capture_launch_gif.py
 Output: docs/launch.gif (dark pages), docs/launch-light.gif (light pages)
 
@@ -26,14 +26,17 @@ FPS = 15
 FRAMES = 6 * FPS
 WIDTH, HEIGHT = 440, 200
 
-# exposure lifts the navy paint off a dark page; rim is the back light that draws its edge
+LIVERY = "JPN"  # a key of LIVERIES in scripts/game/f1fx.js
+
+# rim is the back light that draws the car's edge
 THEMES = {
-    "launch.gif": {"outline": [13, 17, 23], "exposure": 1.7, "rim": 2.5},
-    "launch-light.gif": {"outline": [255, 255, 255], "exposure": 1.5, "rim": 1.0},
+    "launch.gif": {"outline": [13, 17, 23], "exposure": 1.0, "rim": 1.0},
+    "launch-light.gif": {"outline": [150, 154, 162], "exposure": 0.95, "rim": 0.6},
 }
 
-SETUP = """([theme, W, H]) => {
-  const {renderer, camera, car} = window._f1Showcase, scene = car.parent;
+SETUP = """([theme, livery, W, H]) => {
+  const {renderer, camera, car: stock, studioCar} = window._f1Showcase, scene = stock.parent;
+  const car = studioCar(livery); scene.remove(stock);
   window.requestAnimationFrame = () => 0;
   renderer.setPixelRatio(1); renderer.setSize(W, H, false);
   renderer.setClearColor(0, 0);
@@ -78,7 +81,7 @@ def capture(name: str):
         browser = p.chromium.launch(args=["--use-gl=angle", "--ignore-gpu-blocklist"])
         page = browser.new_page()
         page.goto(HTML_PATH.as_uri(), wait_until="networkidle")
-        page.evaluate(SETUP, [THEMES[name], WIDTH, HEIGHT])
+        page.evaluate(SETUP, [THEMES[name], LIVERY, WIDTH, HEIGHT])
         for i in range(FRAMES):
             png = page.evaluate("x => _pose(x)", i / FRAMES)
             (Path(tmp) / f"f{i:04d}.png").write_bytes(base64.b64decode(png))

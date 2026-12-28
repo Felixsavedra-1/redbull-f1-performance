@@ -10,7 +10,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from constants import DEFAULT_START_YEAR, DEFAULT_END_YEAR, DNF_POSITION_ORDER
+from constants import DEFAULT_START_YEAR, DEFAULT_END_YEAR, DNF_POSITION_ORDER, POINTS_DEDUCTIONS
 
 
 def _as_round_set(skipped: dict | None) -> set:
@@ -104,5 +104,22 @@ def run_quality_checks(
             """)} - skipped
             if absent:
                 fail(f"races_missing_{table}", len(absent), "0")
+
+        # Points added up from results must equal the official standings at the same round.
+        for year, ref, official, summed in rows("""
+            SELECT st.year, c.constructor_ref, st.points,
+                   (SELECT SUM(s.points) FROM (
+                        SELECT race_id, constructor_id, points FROM results
+                        UNION ALL
+                        SELECT race_id, constructor_id, points FROM sprint_results
+                    ) s JOIN races r2 ON r2.race_id = s.race_id
+                    WHERE r2.year = st.year AND r2.round <= st.round AND s.constructor_id = st.constructor_id)
+            FROM (SELECT cs.constructor_id, cs.points, ra.year, ra.round
+                  FROM constructor_standings cs JOIN races ra ON ra.race_id = cs.race_id) st
+            JOIN constructors c ON c.constructor_id = st.constructor_id
+        """):
+            expected = float(official) + POINTS_DEDUCTIONS.get((year, ref), 0.0)
+            if abs(float(summed or 0) - expected) > 0.01:
+                fail(f"points_reconcile_{year}_{ref}", float(summed or 0), f"{expected:g}")
 
     return failures

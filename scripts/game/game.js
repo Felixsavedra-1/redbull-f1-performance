@@ -486,7 +486,7 @@ function buildGarage(cfg,bx,m){
   // Garage interior life: a parked show car, idle mechanics, extra glowing screens and a
   // team-colour ceiling strip so the bays read busy instead of empty. The show car sits on
   // the +x side, clear of the crew stow corridor around bx (crew slide spans bx±3.7).
-  var show=buildCar(cfg.col,cfg.acc,cfg.num,gameEnvMap(),false,null,cfg.id==='RBR'?0xFBC900:null,cfg.id);show.userData.showCar=1;
+  var show=cfg.id==='RBR'?rbCar(cfg.num,false,null):buildCar(cfg.col,cfg.acc,cfg.num,gameEnvMap(),false,null,null,cfg.id);show.userData.showCar=1;if(cfg.id==='RBR') rbShow=show;
   show.position.set(bx+5.5,RIDE_H,gz+1);show.rotation.y=Math.PI/2;
   show.traverse(function(o){o.castShadow=false;});scene.add(show);
   [[bx+5.5,gz-3.6,0.3],[bx-7.6,gz+1.8,2.6],[bx-4.8,gz-2.2,-2.2]].forEach(function(mp){
@@ -2824,6 +2824,28 @@ function buildCar(bodyColor,accentColor,carNum,envMap,detailed,tyreCol,accent2,t
   return g;
 }
 
+// Both Red Bulls, the garage show car and the driver's overalls wear the livery picked before the race.
+var rbLivery='RBR',rbShow=null;
+function rbCar(num,detailed,tyreCol){
+  var lv=window.F1FX.LIVERIES[rbLivery];
+  return buildCar(lv.body,lv.red,num,gameEnvMap(),detailed,tyreCol,lv.yel,rbLivery);
+}
+function setLivery(id){
+  if(id===rbLivery) return;
+  rbLivery=id;
+  function swap(old,car){car.position.copy(old.position);car.rotation.copy(old.rotation);scene.remove(old);scene.add(car);return car;}
+  playerGrp=swap(playerGrp,rbCar(1,true,COMPOUNDS[P.compound].col));
+  AI_TEAMS.forEach(function(t,i){if(t==='RBR') aiGrps[i]=swap(aiGrps[i],rbCar(AI_NUMS[i],false,COMPOUNDS[AI[i].compound].col));});
+  if(rbShow){var i=nearOnly.indexOf(rbShow);rbShow=swap(rbShow,rbCar(1,false,null));rbShow.userData.showCar=1;
+    rbShow.traverse(function(o){o.castShadow=false;});if(i>=0) nearOnly[i]=rbShow;}
+  dressDriver();
+}
+function dressDriver(){
+  if(!cockpitWheel) return;
+  var lv=window.F1FX.LIVERIES[rbLivery],k=cockpitWheel.userData.kit;
+  k.suit.color.set(lv.suit).convertSRGBToLinear();k.glove.color.set(lv.glove).convertSRGBToLinear();k.cuff.color.set(lv.red).convertSRGBToLinear();
+}
+
 // Swap to the one-mesh car beyond 75 m (with hysteresis so it never flickers at the edge).
 function carLod(g){
   var u=g.userData;if(!u.far) return;
@@ -2954,7 +2976,7 @@ function buildCockpitWheel(){
   wrists.forEach(function(w){var a=new THREE.Mesh(new THREE.CylinderGeometry(0.034,0.042,1,14),suit);a.frustumCulled=false;wheel.add(a);
     arms.push({m:a,w:w.p,elbow:new THREE.Vector3(w.s*0.30,-0.30,0.24)});});
   wheel.add(M(new THREE.CylinderGeometry(0.016,0.020,0.20,14),dark,0,-0.010,-0.130,PI/2,0,0));
-  wheel.userData.arms=arms;
+  wheel.userData.arms=arms;wheel.userData.kit={suit:suit,glove:glove,cuff:gloveR};
   cockpitWheel=wheel;cwSpin=spin;
   wheel.position.set(0,-0.215,-0.50);wheel.rotation.x=-0.36;
   wheel.visible=false;
@@ -3075,7 +3097,7 @@ function initRace(){
     gp++;
   });
 
-  playerGrp=buildCar(0x19213F,0xD40F2B,1,gameEnvMap(),true,null,0xFBC900);scene.add(playerGrp);
+  playerGrp=rbCar(1,true,null);scene.add(playerGrp);
   buildCockpitWheel();
   var pslot=gridSlot(PLAYER_GRID),sp=spawnPos(pslot.ti,pslot.lat);
   P.x=sp.x;P.z=sp.z;P.y=sp.y;P.heading=sp.heading;
@@ -3090,7 +3112,7 @@ function initRace(){
   resetDamage(P);P._crash=false;P.dnf=false;P._retired=false;P.dnfReason=null;P._dnfRest=0;P._dnfDone=false;
   for(var _tk in teamCrew){teamCrew[_tk]._busy=false;}
   AI.forEach(function(ai,i){
-    var ag=buildCar(AI_COLORS[i],AI_ACCENTS[i],AI_NUMS[i],gameEnvMap(),false,COMPOUNDS[ai.compound].col,AI_TEAMS[i]==='RBR'?0xFBC900:null,AI_TEAMS[i]);scene.add(ag);aiGrps.push(ag);
+    var tc=COMPOUNDS[ai.compound].col,ag=AI_TEAMS[i]==='RBR'?rbCar(AI_NUMS[i],false,tc):buildCar(AI_COLORS[i],AI_ACCENTS[i],AI_NUMS[i],gameEnvMap(),false,tc,null,AI_TEAMS[i]);scene.add(ag);aiGrps.push(ag);
     var lbl=makeLabel(AI_NAMES[i+1],AI_TEAMS[i],AI_COLORS[i],AI_ACCENTS[i]);scene.add(lbl);aiLabels.push(lbl);
     ai._name=AI_NAMES[i+1];
     ai.tIdx=ai._initTIdx;ai._latTarget=ai._gridLat;ai._baseLat=ai._initLat;
@@ -3224,7 +3246,7 @@ var DEBRIS=(function(){
   }
   function shards(c,n,lx,lz){init();for(var i=0;i<n;i++){var m=new THREE.Mesh(shard,mat);m.scale.set(0.5+Math.random()*1.4,1,0.6+Math.random());put(m,c,lx,0.3,lz,3,3.5,9,0.03);}}
   function part(c,kind,lx,lz){init();
-    var g=new THREE.Group(),col=c===P?0x19213F:AI_COLORS[c._idx],m=new THREE.MeshStandardMaterial({color:new THREE.Color(col).convertSRGBToLinear(),roughness:0.4});m.userData.cm=1;
+    var g=new THREE.Group(),col=c===P||AI_TEAMS[c._idx]==='RBR'?F1FX.LIVERIES[rbLivery].body:AI_COLORS[c._idx],m=new THREE.MeshStandardMaterial({color:new THREE.Color(col).convertSRGBToLinear(),roughness:0.4});m.userData.cm=1;
     wing.forEach(function(w,i){var e=new THREE.Mesh(w,i===1||i===2?m:mat);e.castShadow=true;g.add(e);});if(kind==='rear') g.scale.set(0.8,1.4,0.8);put(g,c,lx,0.35,lz,2.5,3,14,0.10);}
   function wheel(c,i){init();var g=carGrp(c);if(!g||!g.userData.wheels) return;var w=g.userData.wheels[i].clone();
     var h=new THREE.Group();w.position.set(0,0,0);w.rotation.set(0,0,0);h.add(w);put(h,c,i<2?1.72:-1.52,0.5,i%2?0.9:-0.9,5,4.5,16,0.33);}
@@ -4604,6 +4626,34 @@ function showMapSelect(onPick){
   ov.className='active';
 }
 
+function showLiverySelect(onPick){
+  var ov=document.getElementById('livery-select'),cards=document.getElementById('lv-cards'),all=window.F1FX.LIVERIES,ids=Object.keys(all);
+  if(!ov||!cards){onPick();return;}
+  function choose(id){
+    setLivery(id);
+    ov.className='';document.removeEventListener('keydown',keyPick,true);
+    onPick();
+  }
+  function keyPick(e){
+    var id=e.code==='Enter'||e.code==='NumpadEnter'?rbLivery:ids[['Digit1','Digit2'].indexOf(e.code)];
+    if(id){e.preventDefault();e.stopPropagation();choose(id);}
+  }
+  if(!cards.children.length) ids.forEach(function(id,i){
+    var card=document.createElement('div');card.dataset.id=id;
+    card.innerHTML='<span class="mc-key">['+(i+1)+']</span><div class="mc-thumb"></div>'+
+      '<div class="mc-name">'+all[id].name+'</div><div class="mc-sub">'+all[id].sub+'</div>';
+    if(window._f1Showcase) card.querySelector('.mc-thumb').appendChild(window._f1Showcase.still(id,636,340));
+    cards.appendChild(card);
+  });
+  [].forEach.call(cards.children,function(card){
+    card.className='map-card'+(card.dataset.id===rbLivery?' sel':'');
+    card.onclick=function(){choose(card.dataset.id);};
+  });
+  gameState='SELECT';
+  document.addEventListener('keydown',keyPick,true);
+  ov.className='active';
+}
+
 function showTireSelect(onPick){
   var ov=document.getElementById('tire-select'),cards=document.getElementById('ts-cards');
   var wl=document.getElementById('ts-wlabel'),wn=document.getElementById('ts-wnote');
@@ -4645,7 +4695,7 @@ function openGame(){
   _initAudio();
   initRace();
   if(!animRunning){animRunning=true;requestAnimationFrame(loop);}
-  showMapSelect(function(){showTireSelect(startCountdown);});
+  showMapSelect(function(){showLiverySelect(function(){showTireSelect(startCountdown);});});
 }
 
 function closeGame(){
@@ -4655,6 +4705,7 @@ function closeGame(){
   if(pauseOvl) pauseOvl.className='';
   var tsOv=document.getElementById('tire-select');if(tsOv) tsOv.className='';
   var msOv=document.getElementById('map-select');if(msOv) msOv.className='';
+  var lvOv=document.getElementById('livery-select');if(lvOv) lvOv.className='';
   if(lightsBarEl) lightsBarEl.className='';
   if(gridMsgEl) gridMsgEl.className='';
   _stopAudio();

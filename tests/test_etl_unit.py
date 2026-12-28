@@ -2,7 +2,6 @@
 import os
 import tempfile
 import unittest
-from unittest import mock
 
 import pandas as pd
 from sqlalchemy import inspect as sa_inspect
@@ -382,19 +381,58 @@ class TestScope(unittest.TestCase):
             self.assertEqual(df["race_id"].tolist(), [202101])
 
 
-class TestTelemetryCache(unittest.TestCase):
-    def test_cache_folder_exists_before_it_is_enabled(self):
-        from scripts import extract_telemetry
-        with tempfile.TemporaryDirectory() as tmp:
-            cache = os.path.join(tmp, "cache")
-            seen = []
-            with mock.patch.object(extract_telemetry, "_CACHE_DIR", cache), \
-                    mock.patch.object(extract_telemetry.fastf1.Cache, "enable_cache",
-                                      side_effect=lambda path: seen.append(os.path.isdir(path))), \
-                    mock.patch.object(extract_telemetry, "_load_maps",
-                                      return_value=(pd.DataFrame(columns=["race_id", "year", "round"]), {}, {})):
-                extract_telemetry.extract_all(mock.MagicMock())
-        self.assertEqual(seen, [True])
+class TestLapExtraction(unittest.TestCase):
+    def setUp(self):
+        start = pd.Timestamp("2026-03-08T04:00:00Z")
+        self.laps = pd.DataFrame([{
+            "driver_number": 3, "lap_number": n, "date_start": (start + pd.Timedelta(seconds=90 * (n - 1))).isoformat(),
+            "lap_duration": 90.0 if n != 6 else 1900.0, "duration_sector_1": 30, "duration_sector_2": 30,
+            "duration_sector_3": 30, "is_pit_out_lap": n == 4} for n in range(1, 7)])
+        self.stints = pd.DataFrame([
+            {"driver_number": 3, "stint_number": 1, "lap_start": 1, "lap_end": 3, "compound": "SOFT", "tyre_age_at_start": 2},
+            {"driver_number": 3, "stint_number": 2, "lap_start": 4, "lap_end": 6, "compound": "TEST", "tyre_age_at_start": 0}])
+        self.pits = pd.DataFrame([{"driver_number": 3, "lap_number": 3, "lane_duration": 22.1, "stop_duration": 2.3}])
+
+        def at(seconds, message, flag=None, scope=None, sector=None):
+            return {"date": (start + pd.Timedelta(seconds=seconds)).isoformat(), "message": message,
+                    "flag": flag, "scope": scope, "sector": sector}
+        self.control = pd.DataFrame([
+            at(100, "YELLOW IN TRACK SECTOR 4", "YELLOW", "Sector", 4), at(110, "CLEAR IN TRACK SECTOR 4", "CLEAR", "Sector", 4),
+            at(200, "SAFETY CAR DEPLOYED"), at(210, "TRACK CLEAR", "CLEAR", "Track"), at(300, "SAFETY CAR IN THIS LAP")])
+
+    def _load(self, control=None):
+        from scripts.extract_telemetry import _race_laps
+        return _race_laps(202601, {3: 77}, self.laps, self.stints, self.pits,
+                          self.control if control is None else control)
+
+    def test_tyres_stops_and_track_state_land_on_the_right_laps(self):
+        df = self._load()
+        self.assertEqual(df["driver_id"].unique().tolist(), [77])
+        self.assertEqual(df["tyre_life"].tolist(), [3, 4, 5, 1, 2, 3])
+        self.assertEqual(df["compound"].tolist(), ["SOFT"] * 3 + ["UNKNOWN"] * 3)
+        self.assertEqual(df["pit_in"].tolist(), [0, 0, 1, 0, 0, 0])
+        self.assertEqual(df["pit_out"].tolist(), [0, 0, 0, 1, 0, 0])
+        self.assertEqual(df["pit_stop_s"].dropna().tolist(), [2.3])
+        self.assertEqual(df["track_status"].tolist(), ["1", "2", "4", "4", "1", "1"])
+
+    def test_a_lap_under_a_stoppage_has_no_time(self):
+        self.assertTrue(pd.isna(self._load()["lap_time_s"].iloc[-1]))
+
+    def test_a_red_flag_ends_the_safety_car_and_the_restart_ends_the_red_flag(self):
+        control = self.control.iloc[[2]].copy()
+        control = pd.concat([control, control.assign(message="RED FLAG - RACE SUSPENDED", date="2026-03-08T04:04:00+00:00"),
+                             control.assign(message="SESSION STARTED", date="2026-03-08T04:05:00+00:00")])
+        self.assertEqual(self._load(control)["track_status"].tolist(), ["1", "1", "5", "5", "1", "1"])
+
+    def test_in_laps_are_found_without_pit_data(self):
+        self.pits = pd.DataFrame()
+        self.assertEqual(self._load()["pit_in"].tolist(), [0, 0, 1, 0, 0, 0])
+
+    def test_unknown_cars_and_missing_control_messages(self):
+        self.laps.loc[0, "driver_number"] = 99
+        df = self._load(control=pd.DataFrame())
+        self.assertEqual(df["lap_number"].tolist(), [2, 3, 4, 5, 6])
+        self.assertEqual(set(df["track_status"]), {"1"})
 
 
 if __name__ == "__main__":

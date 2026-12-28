@@ -13,7 +13,6 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from schema_contracts import validate_dataframe, SCHEMA_CONTRACTS
-from constants import TEAM_REFS
 
 _log = logging.getLogger("f1_analytics")
 
@@ -69,8 +68,6 @@ class F1DataLoader:
         self.run_id = run_id or str(uuid.uuid4())
         self.source_url = source_url
         self.logger = logging.getLogger("f1_analytics")
-        self._rb_driver_ids: set = set()
-        self._team_ids: set = set()
         self._connect()
         self._ensure_metadata_tables()
 
@@ -370,27 +367,6 @@ class F1DataLoader:
                   [], {}),
     ]
 
-    def _filter_team(self, df: pd.DataFrame, table: str) -> pd.DataFrame:
-        """Keep the team's rows in result-type facts. The team is resolved by constructor_ref
-        (surrogate IDs are assigned at extraction, so a hard-coded ID is not stable).
-        Dimensions and pit_stops keep the full field: pit-stop z-scores need the field baseline."""
-        if table == "constructors":
-            self._team_ids = set(df.loc[df["constructor_ref"].isin(TEAM_REFS), "constructor_id"].astype(int))
-            return df
-        if "constructor_id" in df.columns:
-            df = df[df["constructor_id"].isin(self._team_ids)].copy()
-            if table == "results":
-                self._rb_driver_ids = set(df["driver_id"].dropna().astype(int))
-            return df
-        if table == "driver_standings":
-            if not self._rb_driver_ids:
-                self.logger.warning(
-                    "Skipping %s: driver ID list is empty — results must be loaded first.", table
-                )
-                return df.head(0)
-            return df[df["driver_id"].isin(self._rb_driver_ids)].copy()
-        return df
-
     def _load_from_spec(self, spec: TableSpec) -> None:
         if spec.csv.startswith("raw:"):
             path = os.path.join(self.raw_path, spec.csv[4:])
@@ -406,8 +382,6 @@ class F1DataLoader:
         except pd.errors.EmptyDataError:
             self.logger.warning("%s has no columns; skipping load.", spec.csv)
             return
-
-        df = self._filter_team(df, spec.table)
 
         for col in spec.datetime_cols:
             if col in df.columns:

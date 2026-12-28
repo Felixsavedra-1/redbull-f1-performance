@@ -69,7 +69,7 @@ _cap.shots={
 };
 """
 
-HIDE_OVERLAYS = """#hud,#lights-bar,#go-flash,#grid-msg,#game-overlay>div:not(#map-select):not(#tire-select)
+HIDE_OVERLAYS = """#hud,#lights-bar,#go-flash,#grid-msg,#game-overlay>div:not(#map-select):not(#livery-select):not(#tire-select)
 {opacity:0!important;visibility:hidden!important}"""
 
 # Hooks the autopilot into the game's scope without changing the shipped page. Keyboard steering
@@ -141,6 +141,8 @@ def main():
 
             page.click("#f1car", force=True)
             page.clock.run_for(2500)
+            page.keyboard.press("Digit1")
+            page.clock.run_for(1600)
             page.keyboard.press("Digit1")
             page.clock.run_for(1600)
             page.keyboard.press("Digit1")

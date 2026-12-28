@@ -218,11 +218,11 @@ def run_full_pipeline(
         logger.info("[3/%d] SKIPPING DATABASE LOAD (--skip-load flag)", n_steps)
 
     if include_telemetry and not skip_load:
-        logger.info("[4/%d] EXTRACTING FASTF1 LAP TELEMETRY", n_steps)
+        logger.info("[4/%d] EXTRACTING LAP DATA (OPENF1)", n_steps)
         try:
             extract_telemetry(loader.engine, start_year=start_year, end_year=end_year)
         except Exception:
-            logger.exception("Telemetry extraction failed — pipeline continues without lap data.")
+            logger.exception("Lap extraction failed — pipeline continues without lap data.")
 
     logger.info("Pipeline completed successfully.")
     logger.info("Next steps:")
@@ -277,7 +277,7 @@ Examples:
     parser.add_argument("--incremental", action="store_true", help="Use incremental load instead of full refresh")
     parser.add_argument("--no-strict-schema", action="store_true", help="Do not fail on schema contract warnings")
     parser.add_argument("--telemetry", action="store_true",
-                        help="Extract FastF1 lap telemetry after load (sector times, tyre data)")
+                        help="Load OpenF1 lap data after the load, 2023 onwards (lap times, tyres, pit stops)")
     parser.add_argument("--base-delay", type=float, default=1.5, help="Delay between API requests in seconds")
     parser.add_argument("--max-retries", type=int, default=6, help="Max retries on API errors or rate limits")
     parser.add_argument("--max-base-delay", type=float, default=8.0, help="Upper bound for adaptive delay")

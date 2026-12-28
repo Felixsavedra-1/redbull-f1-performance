@@ -16,14 +16,15 @@ from load_data import _build_connection_string, DB_CONFIG
 from logging_utils import setup_logging, format_table
 from constants import TEAM_NAME, TEAM_COLORS, TEAM_REFS
 from analytics import (
+    clean_laps, race_pace, race_pace_gap,
     teammate_delta, qualifying_race_ols,
     pit_stop_efficiency, championship_trajectory, dnf_rate_model,
-    tyre_degradation,
+    teammate_qualifying,
 )
 from charts import (
     championship as chart_championship,
     teammate_delta_chart, qualifying_regression,
-    pit_stops_chart, reliability_chart, tyre_degradation_chart,
+    pit_stops_chart, reliability_chart,
 )
 from dashboard import generate_dashboard
 
@@ -77,6 +78,16 @@ def run(export: bool = False) -> None:
         ]
         logger.info("\n%s", format_table(headers, rows, {1, 2, 3}))
 
+    logger.info("Teammate qualifying gap...")
+    quali = teammate_qualifying(engine)
+    if not quali.empty:
+        rows = [
+            [f"{r.driver.split()[-1]} / {r.teammate.split()[-1]}", f"{r.median:+.3f}%",
+             f"[{r.ci_lower:+.3f}, {r.ci_upper:+.3f}]", str(r.n)]
+            for r in quali.itertuples(index=False)
+        ]
+        logger.info("\n%s", format_table(["Slower / quicker", "Median gap", "CI 95%", "n"], rows, {1, 2, 3}))
+
     logger.info("Qualifying → race regression...")
     ols_stats, scatter = qualifying_race_ols(engine)
     if ols_stats["slope"] is not None:
@@ -93,7 +104,7 @@ def run(export: bool = False) -> None:
     else:
         logger.info("  qualifying_race_ols: insufficient data (n=%d)", ols_stats["n"])
 
-    logger.info("Pit stop efficiency...")
+    logger.info("Pit lane time...")
     pit = pit_stop_efficiency(engine)
     fig = pit_stops_chart(pit, _out("pit_stop_efficiency", export), TEAM_COLORS)
     _close(fig, "pit_stop_efficiency", export)
@@ -103,30 +114,28 @@ def run(export: bool = False) -> None:
     fig = reliability_chart(dnf, _out("reliability", export), TEAM_COLORS)
     _close(fig, "reliability", export)
     if not dnf.empty:
-        headers = ["Driver", "Races", "DNFs", "Rate", "CI 95%"]
+        headers = ["Driver", "Starts", "DNFs", "Mechanical", "Crash", "Other", "Unrecorded", "Rate", "CI 95%"]
         rows = [
             [
                 r.driver.split()[-1],
-                str(int(r.races)),
-                str(int(r.dnfs)),
+                str(r.races),
+                str(r.dnfs), str(r.mechanical), str(r.crash), str(r.other), str(r.unrecorded),
                 f"{r.rate:.3f}",
                 f"[{r.ci_lower:.3f}, {r.ci_upper:.3f}]",
             ]
             for r in dnf.itertuples(index=False)
         ]
-        logger.info("\n%s", format_table(headers, rows, {1, 2, 3}))
+        logger.info("\n%s", format_table(headers, rows, set(range(1, 9))))
 
-    logger.info("Tyre degradation...")
-    deg = tyre_degradation(engine)
-    fig = tyre_degradation_chart(deg, _out("tyre_degradation", export), TEAM_COLORS)
-    _close(fig, "tyre_degradation", export)
-    if not deg.empty:
-        headers = ["Driver", "Compound", "Rate (s/lap)", "R²", "n"]
+    logger.info("Race pace...")
+    pace = race_pace_gap(race_pace(clean_laps(engine)))
+    if not pace.empty:
+        headers = ["Season", "Rank", "Team", "% off quickest", "95% CI", "Races"]
         rows = [
-            [r.driver.split()[-1], r.compound, f"{r.deg_rate_s:+.4f}", f"{r.r2:.3f}", str(r.n)]
-            for r in deg.itertuples(index=False)
+            [str(r.year), str(r.rank), r.team, f"{r.median:.2f}", f"[{r.ci_lower:.2f}, {r.ci_upper:.2f}]", str(r.n_races)]
+            for r in pace.itertuples(index=False)
         ]
-        logger.info("\n%s", format_table(headers, rows, {2, 3, 4}))
+        logger.info("\n%s", format_table(headers, rows, {0, 1, 3, 4, 5}))
 
     if export:
         logger.info("Charts saved to %s/", _EXPORTS)

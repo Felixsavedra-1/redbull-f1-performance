@@ -10,7 +10,7 @@ SELECT
     COUNT(CASE WHEN res.position = 1  THEN 1 END) AS wins,
     COUNT(CASE WHEN res.position <= 3 THEN 1 END) AS podiums,
     ROUND(AVG(CASE WHEN res.position_order < 999 THEN res.position_order END), 1) AS avg_finish,
-    COUNT(CASE WHEN res.position_order = 999 THEN 1 END) AS dnfs,
+    COUNT(CASE WHEN res.position_order = 999 AND res.position_text <> 'W' THEN 1 END) AS dnfs,
     MIN(r.year) AS from_yr,
     MAX(r.year) AS to_yr
 FROM results res
@@ -46,7 +46,7 @@ SELECT
     COUNT(CASE WHEN res.position <= 3  THEN 1 END) AS podiums,
     COUNT(CASE WHEN res.position <= 10 THEN 1 END) AS points_finishes,
     ROUND(AVG(CASE WHEN res.position_order < 999 THEN res.position_order END), 2) AS avg_finish,
-    COUNT(CASE WHEN res.position_order = 999 THEN 1 END) AS dnfs
+    COUNT(CASE WHEN res.position_order = 999 AND res.position_text <> 'W' THEN 1 END) AS dnfs
 FROM results res
 JOIN races   r ON res.race_id  = r.race_id
 JOIN drivers d ON res.driver_id = d.driver_id
@@ -94,20 +94,29 @@ ORDER BY avg_points_per_race DESC
 LIMIT 15;
 
 -- pit_stop_efficiency
+WITH valid AS (
+    SELECT race_id, driver_id, milliseconds
+    FROM pit_stops
+    WHERE milliseconds BETWEEN 15000 AND 60000
+),
+field AS (
+    SELECT race_id, AVG(milliseconds) AS field_ms FROM valid GROUP BY race_id
+)
 SELECT
     r.year AS season,
     COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver_name,
     COUNT(*) AS total_stops,
-    MIN(ps.milliseconds) AS fastest_stop_ms,
-    ROUND(AVG(ps.milliseconds), 0) AS avg_stop_ms,
-    MAX(ps.milliseconds) AS slowest_stop_ms
-FROM pit_stops ps
-JOIN races   r   ON ps.race_id  = r.race_id
-JOIN drivers d   ON ps.driver_id = d.driver_id
-JOIN results res ON ps.race_id  = res.race_id AND ps.driver_id = res.driver_id
+    MIN(v.milliseconds) AS fastest_ms,
+    ROUND(AVG(v.milliseconds), 0) AS avg_ms,
+    ROUND(AVG(v.milliseconds - f.field_ms), 0) AS avg_vs_race_field_ms
+FROM valid v
+JOIN field   f   ON v.race_id  = f.race_id
+JOIN races   r   ON v.race_id  = r.race_id
+JOIN drivers d   ON v.driver_id = d.driver_id
+JOIN results res ON v.race_id  = res.race_id AND v.driver_id = res.driver_id
 WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY r.year, d.driver_id, d.forename, d.surname
-ORDER BY r.year DESC, avg_stop_ms;
+ORDER BY r.year DESC, avg_vs_race_field_ms;
 
 -- fastest_pit_stops
 SELECT
@@ -191,13 +200,14 @@ SELECT
     r.year AS season,
     COUNT(DISTINCT res.race_id) AS total_races,
     COUNT(*) AS entries,
-    COUNT(CASE WHEN res.position_order = 999 THEN 1 END) AS dnfs,
-    ROUND(COUNT(CASE WHEN res.position_order = 999 THEN 1 END) * 100.0 / COUNT(*), 2) AS dnf_percentage,
+    COUNT(CASE WHEN res.position_order = 999 AND res.position_text <> 'W' THEN 1 END) AS dnfs,
+    ROUND(COUNT(CASE WHEN res.position_order = 999 AND res.position_text <> 'W' THEN 1 END) * 100.0 / COUNT(*), 2) AS dnf_percentage,
     COUNT(CASE WHEN res.position_order < 999 THEN 1 END) AS finishes,
     ROUND(COUNT(CASE WHEN res.position_order < 999 THEN 1 END) * 100.0 / COUNT(*), 2) AS finish_rate
 FROM results res
 JOIN races r ON res.race_id = r.race_id
 WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
+  AND res.position_text <> 'W'
 GROUP BY r.year
 ORDER BY r.year DESC;
 
@@ -230,7 +240,7 @@ ORDER BY res.grid;
 
 -- key_performance_indicators
 WITH entries AS (
-    SELECT race_id, position, position_order, points
+    SELECT race_id, position, position_order, position_text, points
     FROM results
     WHERE constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 )
@@ -246,4 +256,5 @@ SELECT 'Average Finish Position', ROUND(AVG(CASE WHEN position_order < 999 THEN 
 UNION ALL
 SELECT 'Win Rate %', ROUND(COUNT(CASE WHEN position = 1 THEN 1 END) * 100.0 / COUNT(DISTINCT race_id), 2) FROM entries
 UNION ALL
-SELECT 'DNF Rate %', ROUND(COUNT(CASE WHEN position_order = 999 THEN 1 END) * 100.0 / COUNT(*), 2) FROM entries;
+SELECT 'DNF Rate %', ROUND(COUNT(CASE WHEN position_order = 999 AND position_text <> 'W' THEN 1 END) * 100.0
+             / COUNT(CASE WHEN position_text <> 'W' THEN 1 END), 2) FROM entries;

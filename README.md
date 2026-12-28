@@ -17,10 +17,11 @@
   <sub>game mode is desktop only</sub>
 </p>
 
-- **Twelve seasons of results:** every Red Bull race from 2015 to 2026, 256 Grands Prix, filterable by season.
-- **Statistics, not just totals:** grid against finish, pit stops, and team-mate gaps and reliability with 95% confidence intervals.
+- **Twelve seasons against the whole grid:** 256 Grands Prix from 2015 to 2026, Red Bull compared with every rival, filterable by season.
+- **Built around questions:** where the team stands, how fast the car is, whether both cars deliver, and where points are lost. Each has a one-line answer.
+- **Honest statistics:** 95% intervals on the key comparisons, and [every method and limit written down](docs/METHODOLOGY.md).
 - **A race you can drive:** five laps of a Tokyo street circuit at night, against 19 rivals.
-- **Checked on every load:** data quality checks look for missing races, duplicates and broken links between tables.
+- **Checked on every load:** every team's points must add up to the official standings, with no missing races, duplicates or broken links.
 
 ## Quick start
 
@@ -77,14 +78,14 @@ Gamepad buttons use Xbox names.
 | Transform | `transform_data.py` | Clean tables with integer keys |
 | Load | `load_data.py` | DuckDB, SQLite or MySQL, checked against a schema |
 | Quality | `data_quality.py` | Warnings locally, a failed build in CI |
-| Lap telemetry | `extract_telemetry.py` | `laps` table, only with `--telemetry` |
+| Lap data | `extract_telemetry.py` | `laps` table, only with `--telemetry` |
 | dbt | `dbt/` | Staging views and four summary tables (DuckDB only) |
 
 | Flag | Effect |
 |---|---|
 | `--fast` | 2021 to 2025 only, without pit stops |
 | `--start-year N` `--end-year N` | Choose the seasons |
-| `--telemetry` | Add FastF1 lap times, tyres and stints |
+| `--telemetry` | Add OpenF1 lap times, tyres and pit stops, 2023 onwards (about 5 minutes a season the first time) |
 | `--incremental` | Update the database instead of rebuilding it |
 | `--skip-extract` `--skip-transform` `--skip-load` | Skip a step |
 
@@ -99,16 +100,21 @@ Query the database with `python scripts/run_queries.py --list`. The full design 
 
 | Question | Method |
 |---|---|
-| How did the championship build up? | Cumulative race and sprint points by driver and round |
-| Which team-mate finishes ahead? | Mean position gap, 95% t-interval and p-value |
-| How much does grid position matter? | Linear regression of finish on grid |
-| How quick are the pit stops? | Z-score against the whole field that season |
-| How often does the car fail to finish? | Poisson rate with an exact 95% interval |
-| How fast do tyres wear? * | Linear regression of lap time on tyre age |
-| Where is lap time won? * | Sector time differences on green-flag laps |
-| What was the race strategy? * | Stint lengths and tyres by driver |
+| How did the championship build up? | Cumulative race and sprint points, every team |
+| How fast is the car? | Median qualifying gap to the fastest lap, 95% bootstrap interval |
+| Which team-mate is quicker? | Median gap in the last shared qualifying session, 95% bootstrap interval |
+| Which team-mate finishes ahead? | Mean position gap, 95% t-interval and p-value (exported chart) |
+| How quick are the pit stops? | Pit lane time against the same race's field median, 95% bootstrap interval |
+| How often does a car fail to finish, and why? | Share of starts by recorded cause, 95% Wilson interval |
+| How does grid position relate to finish? | Linear regression, classified finishers only |
+| How fast is the car in races? * | One regression per race over every car, with tyres and fuel evened out |
+| Who is kinder to the tyres? * | Each team's tyre-age slope against the average team in the same race |
+| How long does the car stand still? * | Median stationary time, 95% bootstrap interval |
+| What was the race strategy? * | Every car's stints and tyres |
 
 \* Needs lap data from `--telemetry`.
+
+Definitions, formulas and limits are in [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md).
 
 </details>
 
@@ -122,7 +128,7 @@ A star schema: `circuits`, `seasons`, `constructors` and `drivers` describe the 
 | Data | Source |
 |---|---|
 | Results, qualifying, pit stops, standings | [Jolpica-F1](https://github.com/jolpica/jolpica-f1), the successor to the Ergast API |
-| Lap times, sectors, tyres | [FastF1](https://github.com/theOehrly/Fast-F1) |
+| Lap times, tyres, stationary pit times | [OpenF1](https://openf1.org), for non-commercial use |
 
 </details>
 
@@ -132,9 +138,12 @@ A star schema: `circuits`, `seasons`, `constructors` and `drivers` describe the 
 <br>
 
 - The live page is a snapshot, up to the Abu Dhabi Grand Prix on 6 December 2026.
-- It has no lap telemetry, so the tyre, sector and strategy charts are left out.
+- Lap data starts in 2023, so earlier seasons have no race pace, tyre wear or strategy. Stationary stop times start at the 2024 United States Grand Prix.
+- Race pace evens out tyres and fuel, but not time lost in traffic.
 - Points include sprints. Win and podium rates count Grands Prix only.
 - A pole is a start from first on the grid, after penalties.
+- "Pit lane time" is the full trip through the pit lane. "Stationary stop" is the time standing still.
+- The source often gives no cause for recent retirements. They are shown as not recorded.
 - The game has no touch controls. Its circuit is invented, and its car physics are simplified.
 - This is an unofficial project, not affiliated with Red Bull Racing or Formula 1.
 

@@ -7,7 +7,7 @@ config.py
 data/raw/*.csv
 data/processed/*.csv
 data/cache/
-data/fastf1_cache/
+data/openf1_cache/
 data/exports/
 *.db
 *.duckdb

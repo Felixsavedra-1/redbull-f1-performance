@@ -210,7 +210,7 @@ def qualifying_regression(
     ax.invert_yaxis()
     ax.set_xlabel("Grid Position")
     ax.set_ylabel("Finish Position")
-    ax.set_title("Grid → Finish  (DNFs excluded)")
+    ax.set_title("Grid and Finish  (association, classified finishes only)")
     ax.legend(loc="lower right", ncol=2, fontsize=8)
     ax.grid(axis="both", alpha=0.22)
     fig.tight_layout()
@@ -229,65 +229,18 @@ def pit_stops_chart(
     fig, ax = plt.subplots(figsize=(max(7, len(df) * 0.9), 5))
 
     x = list(range(len(df)))
-    ax.bar(x, df["mean_z"].tolist(), color=primary, alpha=0.75, zorder=3)
+    ax.bar(x, df["median"].tolist(), color=primary, alpha=0.75, zorder=3)
     ax.errorbar(
-        x, df["mean_z"].tolist(),
-        yerr=df["std_z"].fillna(0).tolist(),
+        x, df["median"].tolist(),
+        yerr=[(df["median"] - df["ci_lower"]).tolist(), (df["ci_upper"] - df["median"]).tolist()],
         fmt="none", color="#9DA3A8", linewidth=1.4, capsize=4, zorder=4,
     )
     ax.axhline(0, color="#888888", linewidth=1, linestyle="--", alpha=0.55)
     ax.set_xticks(x)
-    ax.set_xticklabels(df["driver"].str.split().str[-1].tolist(), rotation=30, ha="right")
-    ax.set_ylabel("Z-score vs Season Average")
-    ax.set_title("Pit Stop Efficiency  (z < 0 = faster than field)")
+    ax.set_xticklabels([f"{d.split()[-1]}\nn={n}" for d, n in zip(df["driver"], df["n"])])
+    ax.set_ylabel("Seconds vs the race's field median")
+    ax.set_title("Pit Lane Time  (below 0 = quicker than field, 95% interval)")
 
-    for idx, (_, row) in enumerate(df.iterrows()):
-        offset = 0.08 if row["mean_z"] >= 0 else -0.15
-        ax.text(idx, row["mean_z"] + offset, f"n={int(row['n_stops'])}",
-                ha="center", fontsize=7.5, color="#AA9988")
-
-    fig.tight_layout()
-    return _save(fig, path)
-
-
-def tyre_degradation_chart(
-    df: pd.DataFrame,
-    path: str | None = None,
-    colors: dict | None = None,
-) -> plt.Figure | None:
-    if df.empty:
-        return None
-
-    _COMPOUND_COLORS = {"SOFT": "#FF1800", "MEDIUM": "#FFD700", "HARD": "#AAAAAA"}
-    compounds = [c for c in ("SOFT", "MEDIUM", "HARD") if c in df["compound"].unique()]
-    drivers_sorted = (
-        df.groupby("driver")["deg_rate_s"].mean().sort_values().index.tolist()
-    )
-    n = len(drivers_sorted)
-    width = 0.65 / max(len(compounds), 1)
-    x = np.arange(n)
-
-    fig, ax = plt.subplots(figsize=(max(7, n * 1.8), 5))
-
-    for i, compound in enumerate(compounds):
-        cdf = df[df["compound"] == compound].set_index("driver")
-        heights = [
-            float(cdf.loc[d, "deg_rate_s"]) if d in cdf.index else 0.0
-            for d in drivers_sorted
-        ]
-        offset = (i - len(compounds) / 2 + 0.5) * width
-        ax.bar(
-            x + offset, heights, width=width * 0.9,
-            color=_COMPOUND_COLORS.get(compound, "#888888"),
-            alpha=0.82, label=compound, zorder=3,
-        )
-
-    ax.set_xticks(x)
-    ax.set_xticklabels([d.split()[-1] for d in drivers_sorted])
-    ax.set_ylabel("Degradation Rate (s / lap)")
-    ax.set_title("Tyre Degradation · Rate by Compound")
-    ax.axhline(0, color="#888888", linewidth=0.8, linestyle="--", alpha=0.4)
-    ax.legend(fontsize=9, frameon=False)
     fig.tight_layout()
     return _save(fig, path)
 
@@ -315,8 +268,8 @@ def reliability_chart(
          + df["dnfs"].astype(int).astype(str) + "/"
          + df["races"].astype(int).astype(str) + ")").tolist()
     )
-    ax.set_xlabel("DNF Rate per Race  (95% Poisson CI)")
-    ax.set_title("Reliability — DNF Rate by Driver")
+    ax.set_xlabel("Share of starts not finished  (95% Wilson interval)")
+    ax.set_title("Non-finishes by Driver  (all causes)")
     ax.xaxis.set_major_formatter(mticker.PercentFormatter(xmax=1, decimals=0))
     ax.grid(axis="x", alpha=0.22)
     ax.grid(axis="y", alpha=0)

@@ -150,6 +150,21 @@ class TestQualityCheckFailures(unittest.TestCase):
         failures = run_quality_checks(engine, start_year=2023, end_year=2024)
         self.assertIn("missing_race_years", self._check_names(failures))
 
+    def test_points_must_match_official_standings(self):
+        engine = self._engine_with_base_data()
+        with engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO results (race_id, driver_id, constructor_id, position_text, position_order, points, status) "
+                "VALUES (202401, 1, 1, '1', 1, 25, 'Finished')"))
+            conn.execute(text(
+                "INSERT INTO constructor_standings (race_id, constructor_id, points, position) VALUES (202401, 1, 33, 1)"))
+        checks = {f["check"] for f in run_quality_checks(engine, 2024, 2024)}
+        self.assertIn("points_reconcile_2024_red_bull", checks)
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO sprint_results (race_id, driver_id, constructor_id, points) VALUES (202401, 1, 1, 8)"))
+        checks = {f["check"] for f in run_quality_checks(engine, 2024, 2024)}
+        self.assertNotIn("points_reconcile_2024_red_bull", checks)
+
 
 if __name__ == "__main__":
     unittest.main()
