@@ -25,6 +25,8 @@ jobs:
       - name: Lint
         run: |
           flake8 scripts/ tests/
+          node --check scripts/game/f1fx.js
+          node --check scripts/game/game.js
 
       - name: Run smoke test
         run: |

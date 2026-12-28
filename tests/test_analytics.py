@@ -37,6 +37,7 @@ CREATE TABLE results (race_id INTEGER NOT NULL, driver_id INTEGER NOT NULL,
     fastest_lap INTEGER, fastest_lap_rank INTEGER,
     fastest_lap_time TEXT, fastest_lap_speed TEXT, status TEXT,
     PRIMARY KEY (race_id, driver_id, constructor_id));
+CREATE TABLE sprint_results (race_id INTEGER, driver_id INTEGER, constructor_id INTEGER, points REAL);
 CREATE TABLE pit_stops (race_id INTEGER NOT NULL, driver_id INTEGER NOT NULL,
     stop INTEGER, lap INTEGER, time_of_day TEXT, duration TEXT,
     milliseconds INTEGER, PRIMARY KEY (race_id, driver_id, stop));
@@ -75,6 +76,7 @@ INSERT INTO results VALUES (202405,1,9,1,2,1,'1',1,25,57,'',5400000,0,0,'','','F
 INSERT INTO results VALUES (202405,2,9,11,1,2,'2',2,18,57,'',5410000,0,0,'','','Finished');
 INSERT INTO results VALUES (202406,1,9,1,2,1,'1',1,25,57,'',5400000,0,0,'','','Finished');
 INSERT INTO results VALUES (202406,2,9,11,1,2,'2',2,18,57,'',5410000,0,0,'','','Finished');
+INSERT INTO sprint_results VALUES (202402,1,9,8);
 INSERT INTO pit_stops VALUES (202401,1,1,20,'14:00:00','25.123',25123);
 INSERT INTO pit_stops VALUES (202402,1,1,22,'14:00:00','23.456',23456);
 INSERT INTO pit_stops VALUES (202403,1,1,18,'14:00:00','26.789',26789);
@@ -183,9 +185,11 @@ class TestChampionshipTrajectory(unittest.TestCase):
         for col in ("year", "round", "driver", "points", "position"):
             self.assertIn(col, df.columns)
 
-    def test_points_non_negative(self):
+    def test_accumulates_race_and_sprint_points_every_round(self):
         df = championship_trajectory(self.engine, team_refs=["red_bull"])
-        self.assertTrue((df["points"] >= 0).all())
+        ver = df[df["driver"] == "Max Verstappen"]
+        self.assertEqual(ver["round"].tolist(), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(ver["points"].tolist(), [25, 58, 83, 108, 133, 158])
 
 
 class TestDnfRateModel(unittest.TestCase):

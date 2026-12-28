@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, event, text
 
 from scripts.analytics import championship_trajectory, qualifying_race_ols, teammate_delta
 from scripts.data_quality import run_quality_checks
+from scripts.run_queries import _DEFAULT_QUERIES_FILE, load_queries_from_yaml, run_query
 
 _SCHEMA = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "database", "schema", "create_tables_sqlite.sql")
@@ -69,7 +70,7 @@ INSERT INTO driver_standings VALUES (202406,2,108,2,'2',0);
 """
 
 
-def _make_engine():
+def _make_engine(fixture=_FIXTURE):
     engine = create_engine("sqlite:///:memory:")
 
     @event.listens_for(engine, "connect")
@@ -83,7 +84,7 @@ def _make_engine():
             s = stmt.strip()
             if s:
                 conn.execute(text(s))
-        for stmt in _FIXTURE.strip().split(";"):
+        for stmt in fixture.strip().split(";"):
             s = stmt.strip()
             if s:
                 conn.execute(text(s))
@@ -121,6 +122,35 @@ class TestSQLiteIntegration(unittest.TestCase):
     def test_nonexistent_team_returns_empty(self):
         df = championship_trajectory(self.engine, team_refs=["nonexistent"])
         self.assertTrue(df.empty)
+
+
+class TestNamedQueries(unittest.TestCase):
+    """Constructor IDs are assigned at extraction, so no query may assume Red Bull's."""
+
+    def setUp(self):
+        self.queries = load_queries_from_yaml()
+        self.engine = _make_engine(_FIXTURE.replace(",9,", ",169,").replace("(9,'red_bull'", "(169,'red_bull'"))
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE results SET fastest_lap_rank = 1 WHERE position = 1"))
+            conn.execute(text("INSERT INTO pit_stops VALUES (202401,1,1,20,'14:00:00','22.1',22100)"))
+
+    def test_every_query_finds_the_team(self):
+        for name, sql in self.queries.items():
+            with self.subTest(query=name):
+                self.assertFalse(run_query(self.engine, sql, ["red_bull"]).empty)
+
+    def test_race_totals_count_races_not_cars(self):
+        kpis = run_query(self.engine, self.queries["key_performance_indicators"], ["red_bull"])
+        values = dict(zip(kpis["metric"], kpis["value"]))
+        self.assertEqual(values["Total Races"], 6)
+        self.assertEqual(values["Win Rate %"], 100)
+
+    def test_sql_file_mirrors_yaml(self):
+        with open(os.path.join(os.path.dirname(_DEFAULT_QUERIES_FILE), "analytical_queries.sql")) as fh:
+            sql_file = fh.read()
+        for name, sql in self.queries.items():
+            with self.subTest(query=name):
+                self.assertIn(sql.strip().replace("{team_refs}", "'red_bull'") + ";", sql_file)
 
 
 if __name__ == "__main__":

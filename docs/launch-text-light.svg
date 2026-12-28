@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="28" viewBox="0 0 220 28" role="img" aria-label="click to launch">
+  <style>
+    text { font: 600 15px ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; text-anchor: middle }
+    @media (prefers-reduced-motion: no-preference) {
+      .all, .slice { animation: 5s step-end infinite }
+      .all { animation-name: blink }
+      .top { animation-name: top }
+      .mid { animation-name: mid }
+      .low { animation-name: low }
+    }
+    @keyframes blink { 0%, 20%, 40% { opacity: 1 } 10%, 30% { opacity: 0 } }
+    @keyframes top { 0%, 50% { transform: none } 41% { transform: translateX(6px) } 44% { transform: translateX(-3px) } 47% { transform: translateX(9px) } }
+    @keyframes mid { 0%, 50% { transform: none } 41% { transform: translateX(-4px) } 44% { transform: translateX(8px) } 47% { transform: translateX(-2px) } }
+    @keyframes low { 0%, 50% { transform: none } 42% { transform: translateX(3px) } 45% { transform: translateX(-8px) } 48% { transform: translateX(5px) } }
+  </style>
+  <defs>
+    <text id="t" x="110" y="19">[click to launch]</text>
+    <clipPath id="a"><path d="M0 0h220v11H0z"/></clipPath>
+    <clipPath id="b"><path d="M0 11h220v4.5H0z"/></clipPath>
+    <clipPath id="c"><path d="M0 15.5h220V28H0z"/></clipPath>
+  </defs>
+  <g class="all">
+    <g fill="#1F2328">
+      <g class="slice top"><use href="#t" clip-path="url(#a)"/></g>
+      <g class="slice mid"><use href="#t" clip-path="url(#b)"/></g>
+      <g class="slice low"><use href="#t" clip-path="url(#c)"/></g>
+    </g>
+  </g>
+</svg>

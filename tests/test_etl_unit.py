@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import pandas as pd
 from sqlalchemy import inspect as sa_inspect
@@ -162,7 +163,7 @@ class TestNormalizeProgress(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             e = self._extractor(tmp)
             data = {"years": {"2020": [1, 2, 3]}, "skipped": {"2020": [4]}}
-            result = e._normalize_progress(data, 2020, 2020)
+            result = e._normalize_progress(data)
             self.assertEqual(result["years"]["2020"], [1, 2, 3])
             self.assertEqual(result["skipped"]["2020"], [4])
 
@@ -170,23 +171,21 @@ class TestNormalizeProgress(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             e = self._extractor(tmp)
             data = {"2020": [1, 2]}
-            result = e._normalize_progress(data, 2020, 2020)
+            result = e._normalize_progress(data)
             self.assertEqual(result["years"]["2020"], [1, 2])
 
     def test_deduplicates_and_sorts(self):
         with tempfile.TemporaryDirectory() as tmp:
             e = self._extractor(tmp)
             data = {"years": {"2020": [3, 1, 2, 1]}, "skipped": {}}
-            result = e._normalize_progress(data, 2020, 2020)
+            result = e._normalize_progress(data)
             self.assertEqual(result["years"]["2020"], [1, 2, 3])
 
-    def test_out_of_range_years_excluded(self):
+    def test_keeps_every_year(self):
         with tempfile.TemporaryDirectory() as tmp:
             e = self._extractor(tmp)
             data = {"years": {"2019": [1], "2020": [1], "2021": [1]}, "skipped": {}}
-            result = e._normalize_progress(data, 2020, 2020)
-            self.assertNotIn("2019", result["years"])
-            self.assertNotIn("2021", result["years"])
+            self.assertEqual(e._normalize_progress(data)["years"], data["years"])
 
 
 class TestIncrementalStagingCleanup(unittest.TestCase):
@@ -291,13 +290,111 @@ class TestResumeKeepsRows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ext = F1DataExtractor(output_path=tmp + "/raw/")
             write_csv(os.path.join(tmp, "raw", "results.csv"), ["race_id", "driver_ref"], [[202101, "max"]])
-            ext._save_progress("results_progress.json", {"years": {"2021": [1]}, "skipped": {}}, 2021, 2021)
+            ext._save_progress("results_progress.json", {"years": {"2021": [1]}, "skipped": {}})
             ext._make_request = lambda *a, **k: self.fail("no round should be re-fetched")
             rows = ext._extract_per_round(
                 2021, 2021, {2021: [1]}, "{year}/{round}/results", "results_progress.json",
                 "results.csv", ext._parse_results_race, "Results",
             )
             self.assertEqual(rows, [{"race_id": 202101, "driver_ref": "max"}])
+
+
+class TestExtractionProgress(unittest.TestCase):
+    """_extract_per_round against a fake API serving one row per round."""
+
+    def setUp(self):
+        from scripts.extract_data import F1DataExtractor
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ext = F1DataExtractor(output_path=tmp.name + "/raw/")
+        self.ext._make_request = self._respond
+        self.failing, self.empty, self.interrupt_at = set(), set(), None
+
+    def _respond(self, endpoint, limit, offset):
+        key = tuple(map(int, endpoint.split("/")[:2]))
+        if key == self.interrupt_at:
+            raise KeyboardInterrupt
+        if key in self.failing:
+            return None
+        races = [] if key in self.empty else [{"round": str(key[1])}]
+        return {"MRData": {"total": str(len(races)), "RaceTable": {"Races": races}}}
+
+    def _run(self, start, end, rounds):
+        rows = self.ext._extract_per_round(
+            start, end, {y: rounds for y in range(start, end + 1)}, "{year}/{round}/results",
+            "progress.json", "results.csv", lambda _, race_id: [{"race_id": race_id, "status": "Finished"}],
+            "Results",
+        )
+        self.ext._write_csv_atomic(pd.DataFrame(rows), "results.csv")
+        return sorted(r["race_id"] for r in rows)
+
+    def test_failed_round_is_retried_and_never_marked_skipped(self):
+        self.failing = {(2021, 2)}
+        self.assertEqual(self._run(2021, 2021, [1, 2]), [202101])
+        self.assertEqual(self.ext._load_progress("progress.json")["skipped"], {"2021": []})
+        self.failing = set()
+        self.assertEqual(self._run(2021, 2021, [1, 2]), [202101, 202102])
+
+    def test_empty_round_is_retried(self):
+        self.empty = {(2021, 2)}
+        self._run(2021, 2021, [1, 2])
+        self.assertEqual(self.ext._load_progress("progress.json")["skipped"], {"2021": [2]})
+        self.empty = set()
+        self.assertEqual(self._run(2021, 2021, [1, 2]), [202101, 202102])
+        self.assertEqual(self.ext._load_progress("progress.json")["skipped"], {"2021": []})
+
+    def test_changing_year_range_does_not_duplicate_rows(self):
+        self._run(2020, 2021, [1])
+        self._run(2021, 2021, [1, 2])
+        self.assertEqual(self._run(2020, 2021, [1, 2]), [202001, 202002, 202101, 202102])
+
+    def test_interrupted_run_keeps_finished_rounds(self):
+        self._run(2021, 2021, [1])
+        self.interrupt_at = (2021, 3)
+        with self.assertRaises(KeyboardInterrupt):
+            self._run(2021, 2021, [1, 2, 3])
+        self.interrupt_at = None
+        self.assertEqual(self._run(2021, 2021, [1, 2, 3]), [202101, 202102, 202103])
+
+    def test_pages_past_the_api_limit(self):
+        stops = [{"driverId": "ver", "stop": str(i), "lap": "1", "duration": "22.1"} for i in range(130)]
+
+        def respond(endpoint, limit, offset):
+            page = stops[offset:offset + min(limit, 100)]
+            return {"MRData": {"total": "130", "RaceTable": {"Races": [{"round": "1", "PitStops": page}]}}}
+
+        self.ext._make_request = respond
+        rows = self.ext._extract_per_round(
+            2023, 2023, {2023: [1]}, "{year}/{round}/pitstops", "progress.json", "pit_stops.csv",
+            self.ext._parse_pit_stops_race, "Pit stops",
+        )
+        self.assertEqual([r["stop"] for r in rows], list(range(130)))
+
+
+class TestScope(unittest.TestCase):
+    def test_rows_outside_the_requested_years_are_dropped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_csv(os.path.join(tmp, "races.csv"), ["year", "round"], [[2021, 1]])
+            write_csv(os.path.join(tmp, "drivers.csv"), ["driver_id", "driver_ref"], [[1, "ver"]])
+            write_csv(os.path.join(tmp, "pit_stops.csv"),
+                      ["race_id", "driver_ref", "milliseconds"], [[202001, "ver", 22000], [202101, "ver", 23000]])
+            df = F1DataTransformer(raw_data_path=tmp + "/", processed_data_path=tmp + "/").transform_pit_stops()
+            self.assertEqual(df["race_id"].tolist(), [202101])
+
+
+class TestTelemetryCache(unittest.TestCase):
+    def test_cache_folder_exists_before_it_is_enabled(self):
+        from scripts import extract_telemetry
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = os.path.join(tmp, "cache")
+            seen = []
+            with mock.patch.object(extract_telemetry, "_CACHE_DIR", cache), \
+                    mock.patch.object(extract_telemetry.fastf1.Cache, "enable_cache",
+                                      side_effect=lambda path: seen.append(os.path.isdir(path))), \
+                    mock.patch.object(extract_telemetry, "_load_maps",
+                                      return_value=(pd.DataFrame(columns=["race_id", "year", "round"]), {}, {})):
+                extract_telemetry.extract_all(mock.MagicMock())
+        self.assertEqual(seen, [True])
 
 
 if __name__ == "__main__":

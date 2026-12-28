@@ -114,21 +114,6 @@ class F1DataExtractor:
             pass
         return None
 
-    def _output_file_empty(self, filename: str) -> bool:
-        path = os.path.join(self.output_path, filename)
-        return not os.path.exists(path) or os.path.getsize(path) < 10
-
-    def _output_has_rows(self, filename: str) -> bool:
-        path = os.path.join(self.output_path, filename)
-        if not os.path.exists(path):
-            return False
-        try:
-            with open(path, "r") as handle:
-                handle.readline()
-                return bool(handle.readline())
-        except OSError:
-            return False
-
     def _count_rows(self, filename: str) -> int:
         path = os.path.join(self.output_path, filename)
         if not os.path.exists(path):
@@ -187,7 +172,7 @@ class F1DataExtractor:
         self.logger.error("Failed to fetch %s after %s retries.", endpoint, self.max_retries)
         return None
 
-    def _extract_table(self, json_data: dict, table_name: str) -> list[dict]:
+    def _extract_table(self, json_data: dict | None, table_name: str) -> list[dict]:
         if not json_data or "MRData" not in json_data:
             return []
 
@@ -207,21 +192,30 @@ class F1DataExtractor:
 
         return []
 
-    def _paginate(
-        self, endpoint: str, table_key: str, limit: int = 100
-    ) -> Iterator[list]:
+    def _paginate(self, endpoint: str, table_key: str, limit: int = 100) -> Iterator[list]:
         offset = 0
         while True:
             data = self._make_request(endpoint, limit=limit, offset=offset)
-            if not data:
-                break
-            records = self._extract_table(data, table_key) or []
+            records = self._extract_table(data, table_key)
             if not records:
                 break
             yield records
             if len(records) < limit:
                 break
             offset += limit
+
+    def _fetch_races(self, endpoint: str) -> list[dict] | None:
+        """Every race page for an endpoint, or None if a request failed. The API caps a page at
+        100 result rows, so one race can span pages: page on MRData.total."""
+        races, offset, total = [], 0, 1
+        while offset < total:
+            data = self._make_request(endpoint, limit=100, offset=offset)
+            if data is None:
+                return None
+            races += self._extract_table(data, "RaceTable")
+            total = self._get_total(data)
+            offset += 100
+        return races
 
     def extract_circuits(self) -> pd.DataFrame:
         self.logger.info("Extracting circuits...")
@@ -333,23 +327,15 @@ class F1DataExtractor:
         label: str,
         min_rows_per_race: int = 0,
     ) -> list[dict]:
-        progress = self._load_progress(progress_file, start_year, end_year)
-        races_count = sum(len(rounds_by_year.get(y) or []) for y in range(start_year, end_year + 1))
-        rebuild = False
+        progress = self._load_progress(progress_file)
+        done_count = sum(map(len, progress["years"].values()))
+        row_count = self._count_rows(output_file)
 
-        if self._output_file_empty(output_file) or not self._output_has_rows(output_file):
-            self.logger.warning("%s is missing or empty; rebuilding extraction state.", output_file)
-            rebuild = True
-        elif min_rows_per_race and races_count:
-            row_count = self._count_rows(output_file)
-            if row_count < races_count * min_rows_per_race:
-                self.logger.warning(
-                    "%s looks incomplete (%s rows for %s races); rebuilding.",
-                    output_file, row_count, races_count,
-                )
-                rebuild = True
-
-        if rebuild:
+        if row_count == 0 or row_count < done_count * min_rows_per_race:
+            self.logger.warning(
+                "%s is missing or incomplete (%s rows for %s finished rounds); rebuilding.",
+                output_file, row_count, done_count,
+            )
             progress, rows = {"years": {}, "skipped": {}}, []
         else:
             # The caller rewrites output_file from the returned rows, so a resume must carry
@@ -358,29 +344,27 @@ class F1DataExtractor:
 
         for year in range(start_year, end_year + 1):
             rounds = rounds_by_year.get(year) or list(range(1, 25))
-            progress_years = progress.get("years", {})
-            progress_skipped = progress.get("skipped", {})
-            done_rounds = set(progress_years.get(str(year), [])) | set(progress_skipped.get(str(year), []))
-            total = len(rounds)
+            done = progress["years"].setdefault(str(year), [])
+            skipped = progress["skipped"].setdefault(str(year), [])
 
             for round_num in rounds:
-                if round_num in done_rounds:
+                if round_num in done:
                     continue
-                self.logger.info("%s %s R%s/%s", label, year, round_num, total)
-                data = self._make_request(endpoint.format(year=year, round=round_num), limit=1000, offset=0)
-                races = self._extract_table(data, "RaceTable") if data else []
-
-                if not races:
-                    progress_skipped.setdefault(str(year), [])
-                    progress_skipped[str(year)] = sorted(set(progress_skipped[str(year)] + [round_num]))
-                else:
+                self.logger.info("%s %s R%s/%s", label, year, round_num, len(rounds))
+                races = self._fetch_races(endpoint.format(year=year, round=round_num))
+                if races is None:
+                    continue
+                if races:
+                    race_id = int(f"{year}{round_num:02d}")
                     for race in races:
-                        race_id = int(f"{year}{int(race.get('round', round_num)):02d}")
                         rows.extend(parse_race(race, race_id))
-                    progress_years.setdefault(str(year), [])
-                    progress_years[str(year)] = sorted(set(progress_years[str(year)] + [round_num]))
-
-                self._save_progress(progress_file, progress, start_year, end_year)
+                    self._write_csv_atomic(pd.DataFrame(rows), output_file)
+                    done.append(round_num)
+                    if round_num in skipped:
+                        skipped.remove(round_num)
+                elif round_num not in skipped:
+                    skipped.append(round_num)
+                self._save_progress(progress_file, progress)
 
         return rows
 
@@ -473,22 +457,13 @@ class F1DataExtractor:
     def extract_sprint_results(
         self, start_year: int = DEFAULT_START_YEAR, end_year: int = DEFAULT_END_YEAR
     ) -> pd.DataFrame:
-        """Sprint results per season (sprints exist from 2021). The API caps limit at 100 and
-        pages by result rows, so a race can span two pages: page on MRData.total."""
+        """Sprint results per season (sprints exist from 2021)."""
         self.logger.info("Extracting sprint results (%s-%s)...", start_year, end_year)
         rows = []
         for year in range(start_year, end_year + 1):
-            offset, total = 0, 1
-            while offset < total:
-                data = self._make_request(f"{year}/sprint", limit=100, offset=offset)
-                if not data:
-                    break
-                total = int(data["MRData"].get("total", 0))
-                for race in self._extract_table(data, "RaceTable"):
-                    race_id = int(f"{year}{int(race['round']):02d}")
-                    rows.extend(self._parse_results_race(race, race_id, key="SprintResults"))
-                offset += 100
-                time.sleep(self.base_delay)
+            for race in self._fetch_races(f"{year}/sprint") or []:
+                race_id = int(f"{year}{int(race['round']):02d}")
+                rows.extend(self._parse_results_race(race, race_id, key="SprintResults"))
         df = pd.DataFrame(rows)
         self._write_csv_atomic(df, "sprint_results.csv")
         self.logger.info("Extracted %s sprint results.", len(df))
@@ -512,21 +487,17 @@ class F1DataExtractor:
         self.logger.info("Extracted %s qualifying results.", len(df))
         return df
 
-    def _normalize_progress(
-        self, data: dict, start_year: int, end_year: int
-    ) -> dict[str, dict[str, list[int]]]:
-        years = data.get("years", data) if isinstance(data, dict) else {}
-        skipped = data.get("skipped", {}) if isinstance(data, dict) else {}
+    def _normalize_progress(self, data: dict) -> dict[str, dict[str, list[int]]]:
+        data = data if isinstance(data, dict) else {}
 
-        def clean(rounds) -> list[int]:
-            if not isinstance(rounds, list):
-                return []
-            return sorted({int(r) for r in rounds if str(r).isdigit()})
+        def clean(rounds_by_year: dict) -> dict[str, list[int]]:
+            return {
+                year: sorted({int(r) for r in rounds if str(r).isdigit()})
+                for year, rounds in rounds_by_year.items()
+                if year.isdigit() and isinstance(rounds, list)
+            }
 
-        return {
-            "years":   {str(y): clean(years.get(str(y), []))   for y in range(start_year, end_year + 1)},
-            "skipped": {str(y): clean(skipped.get(str(y), [])) for y in range(start_year, end_year + 1)},
-        }
+        return {"years": clean(data.get("years", data)), "skipped": clean(data.get("skipped", {}))}
 
     def _progress_path(self, filename: str) -> str:
         return os.path.join(self.cache_path, filename)
@@ -534,7 +505,7 @@ class F1DataExtractor:
     def _legacy_progress_path(self, filename: str) -> str:
         return os.path.join(self.output_path, filename)
 
-    def _load_progress(self, filename: str, start_year: int, end_year: int) -> dict[str, dict[str, list[int]]]:
+    def _load_progress(self, filename: str) -> dict[str, dict[str, list[int]]]:
         path = self._progress_path(filename)
         legacy_path = self._legacy_progress_path(filename)
         try_paths = [path, legacy_path]
@@ -544,9 +515,9 @@ class F1DataExtractor:
             try:
                 with open(candidate, "r") as handle:
                     data = json.load(handle)
-                normalized = self._normalize_progress(data, start_year, end_year)
+                normalized = self._normalize_progress(data)
                 if candidate == legacy_path and not os.path.exists(path):
-                    self._save_progress(filename, normalized, start_year, end_year)
+                    self._save_progress(filename, normalized)
                 return normalized
             except (OSError, json.JSONDecodeError, ValueError) as exc:
                 self.logger.warning(
@@ -556,20 +527,12 @@ class F1DataExtractor:
                 return {"years": {}, "skipped": {}}
         return {"years": {}, "skipped": {}}
 
-    def _save_progress(
-        self,
-        filename: str,
-        data: dict[str, dict[str, list[int]]],
-        start_year: int,
-        end_year: int,
-    ) -> None:
+    def _save_progress(self, filename: str, data: dict[str, dict[str, list[int]]]) -> None:
         path = self._progress_path(filename)
-        normalized = self._normalize_progress(data, start_year, end_year)
         payload = {
             "version": 1,
             "updated_at": datetime.now().strftime("%Y-%m-%d"),
-            "years": normalized.get("years", {}),
-            "skipped": normalized.get("skipped", {}),
+            **self._normalize_progress(data),
         }
         tmp_path = f"{path}.tmp"
         with open(tmp_path, "w") as handle:

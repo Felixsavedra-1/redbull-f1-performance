@@ -1,13 +1,13 @@
 """
-Capture a GIF of the playable race sim.
+Capture a cinematic GIF of the race sim, shot like a TV broadcast with the HUD hidden.
 Usage: python scripts/capture_game_gif.py
 Output: docs/game.gif
 
-Plays a scripted race in headless Chromium: lights out from the grid in chase cam, a
-stint in the cockpit, then a pit stop. Playwright's fake clock steps the game a fixed
-frame at a time, so the GIF is smooth however slowly WebGL renders headless, and a
-seeded Math.random makes every run identical. A small autopilot drives the player car
-with smooth analog steering and the arrow keys for throttle and brake. Requires gifski on PATH.
+Four shots of one scripted race in headless Chromium: the grid at lights out, a trackside
+pan, a low chase and the cockpit. Playwright's fake clock steps the game a fixed frame at a
+time, so the GIF is smooth however slowly WebGL renders headless, and a seeded Math.random
+makes every run identical. A small autopilot drives the player car with smooth analog
+steering and the arrow keys for throttle and brake. Requires gifski on PATH.
 """
 import sys
 import tempfile
@@ -26,59 +26,64 @@ OUT_PATH = REPO / "docs" / "game.gif"
 
 VIEWPORT_W, VIEWPORT_H = 1280, 560
 TARGET_W = 720
-FRAME_MS = 80
-CONTROL_MS = 40  # the autopilot runs at 25 Hz even though the GIF runs at 12.5 fps
+FRAME_MS = 100
+CONTROL_MS = 50  # the autopilot runs at 20 Hz; the game clamps longer steps
 SEED = 7
+GRID_HOLD = 10        # frames of the grid kept before lights out
+TRACKSIDE_WP = 300    # waypoint of the trackside camera: apex of the hairpin
+TRACKSIDE_SIDE = -1   # right-hand barrier, on the inside
+TRACKSIDE_GAP = 50    # metres out: the car has just cleared the inside fence
 
-# Exposes game state to the capture and lets it feed analog steering, without changing
-# the shipped page. Keyboard steering is all-or-nothing; a smooth driver needs a dial.
+# Drives the racing line with pure pursuit steering and the game's own speed profile, easing off
+# behind a car on the same line. Contact damage is wiped so the car stays clean for the camera.
+AUTOPILOT = """window._cap={steer:null,drive:function(){
+  var k=keys;P.damage=P.dmgFront=P.dmgRear=0;
+  if(gameState!=='RACING'||P.pitState!=='NONE'){_cap.steer=null;k.ArrowDown=false;k.ArrowUp=true;return [gameState,P.pitState];}
+  var t=trackProj(P.x,P.z,P.tIdx),ah=t.s+4+P.speed*0.16,q=trackAt(ah),L=lineLat(ah),tx=q.x+q.px*L-P.x,tz=q.z+q.pz*L-P.z;
+  var a=Math.atan2(tx,tz)-P.heading;a=Math.atan2(Math.sin(a),Math.cos(a));
+  var ay=CAR.mu*weather.gripMul*(9.81+CAR.down*P.speed*P.speed/CAR.m),base=CAR.a+CAR.b;
+  var lim=Math.min(CAR.steerMax,base*ay/Math.max(P.speed*P.speed,40)+0.03);
+  _cap.steer=Math.max(-1,Math.min(1,Math.atan(2*Math.sin(a)/Math.hypot(tx,tz)*base)/lim*1.05));
+  var vt=LINE_V[(P.tIdx+2+Math.round(P.speed*0.03))%N]*0.93;
+  AI.forEach(function(o){var g=((o._s-t.s)%N+N)%N;
+    if(!o.dnf&&!inPit(o)&&g<20&&Math.abs(o._lat-t.lat)<2.4) vt=Math.min(vt,o.speed+(g*WPD-9-P.speed*0.05)*1.3);});
+  k.ArrowUp=P.speed<vt;k.ArrowDown=P.speed>vt+1.5;return [gameState,P.pitState];
+}};
+"""
+
+# Broadcast cameras. Each runs right after the game's own camera and overrides it for the frame.
+# along/lat/up are metres in the track's frame; lat is positive to the driver's left.
+CAMERAS = """
+_cap.place=function(s,lat,up,to,fov){var t=trackAt(s);
+  gameCam.position.set(t.x+t.px*lat,t.y+up,t.z+t.pz*lat);gameCam.lookAt(to.x,to.y+RIDE_H+0.35,to.z);
+  gameCam.fov=fov;gameCam.updateProjectionMatrix();};
+_cap.gap=function(){return ((_cap.at-trackProj(P.x,P.z,P.tIdx).s)%N+N)%N*WPD;};
+_cap.shots={
+  grid:function(){var c=gridSlot(4),t=trackAt(c.ti);_cap.t=(_cap.t||0)+1;
+    _cap.place(GRID_FRONT+(11-_cap.t*0.025)/WPD,-TW*0.5+0.6,0.75,{x:t.x,y:t.y,z:t.z},30);},
+  trackside:function(){var g=_cap.gap(),d=Math.min(g,N*WPD-g);
+    _cap.place(_cap.at,_cap.side*(wallAt(_cap.at,_cap.side)-0.8),1.5,P,Math.max(16,Math.min(46,1100/Math.max(d,1))));},
+  chase:function(){var h=P.heading-0.16,fx=Math.sin(h),fz=Math.cos(h);
+    gameCam.position.set(P.x-fx*6.2,P.y+RIDE_H+0.75,P.z-fz*6.2);gameCam.lookAt(P.x+fx*8,P.y+RIDE_H+0.75,P.z+fz*8);
+    gameCam.fov=58;gameCam.updateProjectionMatrix();}
+};
+"""
+
+HIDE_OVERLAYS = """#hud,#lights-bar,#go-flash,#grid-msg,#game-overlay>div:not(#map-select):not(#tire-select)
+{opacity:0!important;visibility:hidden!important}"""
+
+# Hooks the autopilot into the game's scope without changing the shipped page. Keyboard steering
+# is all-or-nothing; a smooth driver needs a dial.
 PATCHES = [
-    ("var keys={};", "var keys={};window._cap={keys:keys,steer:null,get P(){return P;},get AI(){return AI;},"
-     "get wp(){return waypoints;},get gs(){return gameState;},get maxSpd(){return MAX_SPD;}};"),
-    ("var si=sl-sr;", "var si=(_cap.steer!=null)?_cap.steer:sl-sr;"),
+    ("window._qaGame=function(){", AUTOPILOT + CAMERAS + "window._qaGame=function(){"),
+    ("  P.steerSm+=Math.max(-sr,Math.min(sr,si-P.steerSm));",
+     "  if(_cap.steer!=null) si=_cap.steer;P.steerSm+=Math.max(-sr,Math.min(sr,si-P.steerSm));"),
+    ("  updateCamera(dt);\n",
+     "  updateCamera(dt);aiLabels.forEach(function(l){l.visible=false;});if(_cap.shot) _cap.shots[_cap.shot]();\n"),
 ]
 
 SEED_RANDOM = """(function(){var a=%d;Math.random=function(){a|=0;a=a+0x6D2B79F5|0;
 var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};})();"""
-
-# Tracks the racing line like a calm driver: steering is curvature feedforward plus a
-# correction for heading and distance off the line, low-passed and rate-limited so the
-# wheel never snaps. It eases out to pass a car ahead and brakes at once behind one.
-# Contact damage is wiped each frame so the car stays clean for the camera.
-AUTOPILOT = """() => {
-  var KFF=1.0,KH=1.6,KL=0.12,RATE=0.12,SMOOTH=0.5,GAP=18;
-  var c=_cap,P=c.P,W=c.wp,n=W.length,k=c.keys;
-  function cl(v,a){return Math.max(-a,Math.min(a,v));}
-  P.damage=0;P.dmgFront=0;P.dmgRear=0;
-  if(c.gs!=='RACING'||P.pitState!=='NONE'){c.steer=null;k.ArrowLeft=k.ArrowRight=k.ArrowDown=false;k.ArrowUp=true;
-    return [c.gs,P.pitState,P.tIdx,P.lap];}
-  function ang(a){while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a;}
-  function dir(i){var A=W[i%n],B=W[(i+1)%n],dx=B.x-A.x,dz=B.z-A.z,l=Math.hypot(dx,dz);return {x:dx/l,z:dz/l};}
-  function hd(i){var v=dir(i);return Math.atan2(v.x,v.z);}
-  var d=dir(P.tIdx),w0=W[P.tIdx],myLat=(P.x-w0.x)*d.z-(P.z-w0.z)*d.x,want=0,cap=99;
-  c.AI.forEach(function(a){
-    if(a.dnf||(a.pitState&&a.pitState!=='NONE')) return;
-    var ah=(a.x-P.x)*d.x+(a.z-P.z)*d.z,lat=(a.x-w0.x)*d.z-(a.z-w0.z)*d.x;
-    if(ah<-2||ah>30||Math.abs(lat-myLat)>=3.4) return;
-    want=lat>0?lat-3.8:lat+3.8;
-    if(ah<GAP) cap=Math.min(cap,a.speed-1.5+Math.max(0,ah-8)*0.3);
-  });
-  var off=P._off||0;P._off=off+cl((cl(want,5)-off)*0.04,0.12);
-  var la=Math.round(P.speed*0.15),seg=Math.hypot(W[(P.tIdx+la+6)%n].x-W[(P.tIdx+la)%n].x,W[(P.tIdx+la+6)%n].z-W[(P.tIdx+la)%n].z);
-  var kap=ang(hd(P.tIdx+la+6)-hd(P.tIdx+la))/Math.max(1,seg);
-  var ms=Math.PI/5*(1-0.6*P.speed/c.maxSpd)*Math.min(P.speed/5,1);
-  var he=ang(hd(P.tIdx+2)-P.heading),le=P._off-myLat;
-  var raw=cl(KFF*kap/(0.267*Math.max(ms,0.05))+KH*he+Math.atan(KL*le),1);
-  c._raw=(c._raw==null?raw:c._raw+(raw-c._raw)*SMOOTH);
-  var s=c.steer||0;c.steer=s+cl(c._raw-s,RATE);
-  var cv=0;
-  for(var q=5;q<=55;q+=5){var a1=dir(P.tIdx+q),b1=dir(P.tIdx+q+5);cv=Math.max(cv,Math.abs(a1.x*b1.z-a1.z*b1.x));}
-  var vc=Math.max(19,30*(1-Math.min(1,cv*4)*0.24)),vt=Math.min(cap,vc);
-  k.ArrowLeft=k.ArrowRight=false;
-  if(cap<vc){k.ArrowUp=P.speed<vt;k.ArrowDown=P.speed>vt+0.5;}
-  else{k.ArrowUp=P.speed<vt+(k.ArrowUp?1:0);k.ArrowDown=P.speed>vt+(k.ArrowDown?1:3);}
-  return [c.gs,P.pitState,P.tIdx,P.lap];
-}"""
 
 
 class Recorder:
@@ -88,7 +93,7 @@ class Recorder:
     def step(self, capture: bool):
         for _ in range(FRAME_MS // CONTROL_MS):
             self.page.clock.run_for(CONTROL_MS)
-            state = self.page.evaluate(AUTOPILOT)
+            state = self.page.evaluate("_cap.drive()")
         if capture:
             self.page.screenshot(path=str(self.frame_dir / f"f{self.frames:04d}.png"))
             self.frames += 1
@@ -99,9 +104,9 @@ class Recorder:
             state = self.step(capture)
         return state
 
-    def until(self, done, capture: bool, limit_ms: int = 240_000, every: int = 1):
-        for i in range(limit_ms // FRAME_MS):
-            state = self.step(capture and i % every == 0)
+    def until(self, done, capture: bool, limit_ms: int = 240_000):
+        for _ in range(limit_ms // FRAME_MS):
+            state = self.step(capture)
             if done(*state):
                 return state
         raise RuntimeError(f"Timed out waiting for game state (last: {state})")
@@ -129,8 +134,9 @@ def main():
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.add_init_script(SEED_RANDOM % SEED)
-            page.clock.install()
+            page.clock.install(time=0)
             page.goto(game_html.as_uri())
+            page.clock.pause_at(60_000)  # otherwise real time leaks in between steps
             page.clock.run_for(2500)
 
             page.click("#f1car", force=True)
@@ -140,33 +146,43 @@ def main():
             page.keyboard.press("Digit1")
             rec = Recorder(page, frame_dir)
 
-            _log.info("Scene 1: lights out")
-            rec.run(1200, capture=False)
-            rec.until(lambda gs, *_: gs == "RACING", capture=True)
-            rec.run(4500)
+            page.add_style_tag(content=HIDE_OVERLAYS)
 
-            _log.info("Scene 2: cockpit")
-            rec.run(9000, capture=False)
-            page.keyboard.press("KeyC")
-            rec.run(4000)
-            page.keyboard.press("KeyC")
+            def shot(name):
+                page.evaluate("n => { _cap.shot = n; }", name)
 
-            _log.info("Scene 3: pit stop")
-            page.keyboard.down("KeyP")  # the game polls held keys once per frame
-            rec.step(capture=False)
-            page.keyboard.up("KeyP")
-            rec.until(lambda gs, ps, *_: ps != "NONE", capture=False)
-            rec.until(lambda gs, ps, *_: ps == "ENTER", capture=True, every=2)
-            rec.until(lambda gs, ps, *_: ps == "EXIT", capture=True)
-            rec.run(1200)
+            _log.info("Shot 1: lights out")
+            shot("grid")
+            rec.until(lambda gs, _: gs == "RACING", capture=True)
+            for f in sorted(frame_dir.glob("f*.png"))[:-GRID_HOLD]:
+                f.unlink()
+            rec.run(3300)
+
+            _log.info("Shot 2: trackside")
+            shot(None)
+            page.evaluate("([at, side]) => { _cap.at = at; _cap.side = side; }", [TRACKSIDE_WP, TRACKSIDE_SIDE])
+            rec.until(lambda *_: page.evaluate("_cap.gap()") < TRACKSIDE_GAP, capture=False)
+            shot("trackside")
+            rec.run(2300)
+
+            _log.info("Shot 3: chase")
+            shot("chase")
+            rec.run(2500, capture=False)
+            rec.run(3000)
+
+            _log.info("Shot 4: cockpit")
+            shot(None)
+            page.keyboard.press("KeyC")
+            rec.run(1500, capture=False)
+            rec.run(2600)
 
             browser.close()
             if errors:
                 _log.error("Page errors during capture: %s", errors)
                 sys.exit(1)
 
-        _log.info("Encoding %d frames → %s", rec.frames, OUT_PATH)
-        encode_gif(frame_dir, OUT_PATH, FRAME_MS, TARGET_W, quality=80)
+        _log.info("Encoding %d frames → %s", len(list(frame_dir.glob("f*.png"))), OUT_PATH)
+        encode_gif(frame_dir, OUT_PATH, FRAME_MS, TARGET_W, quality=75)
 
     _log.info("Done. %.1f MB → %s", OUT_PATH.stat().st_size / 1_048_576, OUT_PATH)
 

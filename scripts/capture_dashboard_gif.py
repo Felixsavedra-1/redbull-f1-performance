@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from itertools import accumulate, count
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -25,8 +26,6 @@ REPO = Path(__file__).parent.parent
 HTML_PATH = REPO / "data" / "exports" / "dashboard.html"
 OUT_PATH = REPO / "docs" / "dashboard.gif"
 
-# Short, wide viewport (~2.39:1) renders the desktop layout through an
-# anamorphic letterbox slot; captured at 2x for crisp downscaling.
 VIEWPORT_W = 1500
 VIEWPORT_H = 628
 DEVICE_SCALE = 2
@@ -41,23 +40,10 @@ TARGET_W = 1200
 
 
 def build_scroll_sequence(frames=TARGET_FRAMES):
+    """Scroll fractions that ease in and out."""
     ramp = max(int(frames * RAMP_FRAC), 1)
-
-    vel = []
-    for i in range(frames):
-        if i < ramp:
-            v = (i + 1) / ramp
-        elif i >= frames - ramp:
-            v = (frames - i) / ramp
-        else:
-            v = 1.0
-        vel.append(v)
-
-    cum, s = [], 0.0
-    for v in vel:
-        s += v
-        cum.append(s)
-    return [c / cum[-1] for c in cum]
+    travelled = list(accumulate(min(1.0, (i + 1) / ramp, (frames - i) / ramp) for i in range(frames)))
+    return [t / travelled[-1] for t in travelled]
 
 
 def encode_gif(frame_dir: Path, out_path: Path = OUT_PATH, frame_ms: int = FRAME_MS,
@@ -106,28 +92,21 @@ def main():
             max_scroll = max(page_h - VIEWPORT_H, 1)
             _log.info("Page height: %dpx  max_scroll: %dpx", page_h, max_scroll)
 
-            def shoot(idx):
-                page.screenshot(path=str(frame_dir / f"f{idx:04d}.png"), type="png")
+            frame = count()
 
-            # Open on the all-seasons view, then switch the season filter so the KPIs
-            # and charts visibly re-render before the scroll-through.
-            idx = 0
+            def shoot(wait_ms=FRAME_MS):
+                page.wait_for_timeout(wait_ms)
+                page.screenshot(path=str(frame_dir / f"f{next(frame):04d}.png"))
+
             for _ in range(HOLD_FRAMES):
-                page.wait_for_timeout(FRAME_MS)
-                shoot(idx)
-                idx += 1
+                shoot()
             page.select_option("#season", SHOWCASE_SEASON)
             for _ in range(SWITCH_FRAMES):
-                page.wait_for_timeout(FRAME_MS)
-                shoot(idx)
-                idx += 1
-
+                shoot()
             for frac in build_scroll_sequence():
                 page.evaluate(f"window.scrollTo(0, {int(frac * max_scroll)})")
-                page.wait_for_timeout(18)
-                shoot(idx)
-                idx += 1
-            total = idx
+                shoot(18)
+            total = next(frame)
             _log.info("Captured %d frames", total)
 
             browser.close()

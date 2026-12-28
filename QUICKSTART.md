@@ -6,6 +6,7 @@ This guide summarises the minimal steps required to reproduce the analysis.
 
 ```bash
 pip install -r requirements.txt
+cp scripts/config.example.py scripts/config.py
 ```
 
 Recommended: Python 3.11+
@@ -16,7 +17,7 @@ pip install -r requirements-notebooks.txt
 ```
 
 ## Step 2: Run the Pipeline
-SQLite is used by default; no separate database service needs to be configured.
+The example config uses DuckDB, so there is no database server to set up.
 
 ```bash
 python scripts/run_pipeline.py
@@ -26,14 +27,14 @@ For a faster demo run:
 ```bash
 python scripts/run_pipeline.py --fast
 ```
-Fast mode skips pit stop extraction to avoid long, rate-limited requests.
+Fast mode covers 2021 to 2025 and skips pit stops.
 
 This will:
 - Download F1 data from the Ergast API
 - Clean and transform the data
 - Load the processed data into your database
 
-Note: The project is scoped to the 2020–2025 seasons. Year ranges outside that window are clamped.
+The project covers 2015 to the current season. Years outside that range are clamped.
 
 ## Step 3: Run Your First Query
 
@@ -42,10 +43,10 @@ Note: The project is scoped to the 2020–2025 seasons. Year ranges outside that
 python scripts/run_queries.py --list
 
 # Run a query
-python scripts/run_queries.py --query kpi_summary
+python scripts/run_queries.py --query key_performance_indicators
 
 # Export results
-python scripts/run_queries.py --query kpi_summary --export
+python scripts/run_queries.py --query key_performance_indicators --export
 ```
 
 ## Summary
@@ -54,8 +55,8 @@ You now have a complete F1 Red Bull analytics database running locally.
 
 ### Next Steps
 - Explore queries in `database/queries/analytical_queries.sql`
-- Connect Power BI to SQLite (`f1_analytics.db`) or MySQL for visualizations
-- Run custom queries: `sqlite3 f1_analytics.db` or `mysql -u root -p F1_RedBull_Analytics`
+- Connect Power BI to the database: see `powerbi/README.md`
+- Run custom queries: `duckdb f1_analytics.duckdb`, or `sqlite3 f1_analytics.db` if you chose SQLite
 
 ### Optional Flags
 - Incremental load: `python scripts/run_pipeline.py --incremental`

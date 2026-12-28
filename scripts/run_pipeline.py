@@ -5,19 +5,17 @@ import os
 import subprocess
 import sys
 
-import pandas as pd
-from sqlalchemy import text
-
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from logging_utils import setup_logging, format_table
-from constants import DEFAULT_START_YEAR, DEFAULT_END_YEAR, DNF_POSITION_ORDER, TEAM_NAME, TEAM_REFS
+from constants import DEFAULT_START_YEAR, DEFAULT_END_YEAR, TEAM_NAME
 from extract_data import F1DataExtractor
 from transform_data import F1DataTransformer
-from load_data import F1DataLoader, DB_CONFIG
+from load_data import F1DataLoader
 from data_quality import run_quality_checks
+from run_queries import load_queries_from_yaml, run_query
 from extract_telemetry import extract_all as extract_telemetry
 
 
@@ -34,48 +32,6 @@ def _load_skipped(name: str) -> dict:
     return {}
 
 
-_DRIVER_SUMMARY_SQL = """
-SELECT
-    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver,
-    STRING_AGG(DISTINCT con.constructor_name, ',') AS team,
-    COUNT(*) AS races,
-    SUM(res.points) AS points,
-    COUNT(*) FILTER (WHERE res.position = 1)  AS wins,
-    COUNT(*) FILTER (WHERE res.position <= 3) AS podiums,
-    ROUND(AVG(res.position_order) FILTER (WHERE res.position_order < {dnf}), 1) AS avg_finish,
-    COUNT(*) FILTER (WHERE res.position_order = {dnf}) AS dnfs,
-    MIN(r.year) AS from_yr,
-    MAX(r.year) AS to_yr
-FROM results res
-JOIN races        r   ON res.race_id        = r.race_id
-JOIN drivers      d   ON res.driver_id      = d.driver_id
-JOIN constructors con ON res.constructor_id = con.constructor_id
-WHERE con.constructor_ref IN ({team_refs})
-GROUP BY d.driver_id, d.forename, d.surname
-ORDER BY points DESC
-"""
-
-_DRIVER_SUMMARY_SQL_SQLITE = """
-SELECT
-    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver,
-    GROUP_CONCAT(DISTINCT con.constructor_name) AS team,
-    COUNT(*) AS races,
-    SUM(res.points) AS points,
-    COUNT(CASE WHEN res.position = 1  THEN 1 END) AS wins,
-    COUNT(CASE WHEN res.position <= 3 THEN 1 END) AS podiums,
-    ROUND(AVG(CASE WHEN res.position_order < {dnf} THEN res.position_order END), 1) AS avg_finish,
-    COUNT(CASE WHEN res.position_order = {dnf} THEN 1 END) AS dnfs,
-    MIN(r.year) AS from_yr,
-    MAX(r.year) AS to_yr
-FROM results res
-JOIN races        r   ON res.race_id        = r.race_id
-JOIN drivers      d   ON res.driver_id      = d.driver_id
-JOIN constructors con ON res.constructor_id = con.constructor_id
-WHERE con.constructor_ref IN ({team_refs})
-GROUP BY d.driver_id, d.forename, d.surname
-ORDER BY points DESC
-"""
-
 _TEAM_SHORT = {
     "Oracle Red Bull Racing": "Red Bull",
     "Red Bull Racing":        "Red Bull",
@@ -90,12 +46,7 @@ def _shorten_teams(raw: str) -> str:
 def _print_driver_summary(engine) -> None:
     _log = logging.getLogger("f1_analytics")
     try:
-        placeholders = ", ".join(f":r{i}" for i in range(len(TEAM_REFS)))
-        params = {f"r{i}": r for i, r in enumerate(TEAM_REFS)}
-        template = _DRIVER_SUMMARY_SQL if (DB_CONFIG or {}).get("type") == "duckdb" else _DRIVER_SUMMARY_SQL_SQLITE
-        sql = template.format(team_refs=placeholders, dnf=DNF_POSITION_ORDER)
-        with engine.connect() as conn:
-            df = pd.read_sql(text(sql), conn, params=params)
+        df = run_query(engine, load_queries_from_yaml()["driver_summary"])
         if df.empty:
             return
 
@@ -295,7 +246,7 @@ Examples:
   python scripts/run_pipeline.py --skip-extract
 
   # Custom year range
-  python scripts/run_pipeline.py --start-year 2010 --end-year 2023
+  python scripts/run_pipeline.py --start-year 2018 --end-year 2023
 
   # Incremental load
   python scripts/run_pipeline.py --incremental
@@ -348,6 +299,7 @@ Examples:
 
     if args.fast:
         args.start_year = max(args.start_year, 2021)
+        args.end_year = min(args.end_year, 2025)
         args.base_delay = min(args.base_delay, 0.3)
         args.max_retries = min(args.max_retries, 3)
         args.max_base_delay = min(args.max_base_delay, 2.0)

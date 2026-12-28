@@ -62,6 +62,13 @@ class F1DataTransformer:
         df[id_col] = mapped.astype(int)
         return df
 
+    def _in_scope(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Keep rows for races in races.csv: raw files also hold other downloaded year ranges."""
+        races = self._read_csv_safe("races.csv")
+        if races is None or not {"year", "round"} <= set(races.columns):
+            return df
+        return df[df["race_id"].isin(races["year"] * 100 + races["round"])].copy()
+
     def _coerce_datetime(self, df: pd.DataFrame, col: str) -> pd.DataFrame:
         before = int(df[col].notna().sum())
         df[col] = pd.to_datetime(df[col], errors="coerce")
@@ -191,6 +198,7 @@ class F1DataTransformer:
             empty.to_csv(f"{self.processed_path}{out_filename}", index=False)
             return empty
 
+        df = self._in_scope(df)
         df = self._apply_ref_map(df, "driver_ref", "driver_id", "drivers.csv")
         df = self._apply_ref_map(df, "constructor_ref", "constructor_id", "constructors.csv")
 
@@ -251,6 +259,7 @@ class F1DataTransformer:
             empty.to_csv(f"{self.processed_path}qualifying_clean.csv", index=False)
             return empty
 
+        df = self._in_scope(df)
         df = self._apply_ref_map(df, "driver_ref", "driver_id", "drivers.csv")
         df = self._apply_ref_map(df, "constructor_ref", "constructor_id", "constructors.csv")
 
@@ -275,6 +284,7 @@ class F1DataTransformer:
             empty.to_csv(f"{self.processed_path}pit_stops_clean.csv", index=False)
             return empty
 
+        df = self._in_scope(df)
         df = self._apply_ref_map(df, "driver_ref", "driver_id", "drivers.csv")
 
         if "time_of_day" in df.columns:

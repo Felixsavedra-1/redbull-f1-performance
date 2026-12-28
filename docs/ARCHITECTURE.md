@@ -46,6 +46,7 @@ dimensions
 facts
   races
   results
+  sprint_results
   qualifying
   pit_stops
   laps                  (FastF1 telemetry: sector times, tyre compound, stint)

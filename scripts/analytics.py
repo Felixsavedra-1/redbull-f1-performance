@@ -28,6 +28,16 @@ def ref_params(refs: list[str]) -> tuple[str, dict]:
     return ", ".join(f":r{i}" for i in range(len(refs))), {f"r{i}": r for i, r in enumerate(refs)}
 
 
+def _read(engine: Engine, name: str, sql: str, params: dict, columns: list[str]) -> pd.DataFrame:
+    """Query result, or an empty frame with `columns` if the query fails."""
+    try:
+        with engine.connect() as conn:
+            return pd.read_sql(text(sql), conn, params=params)
+    except SQLAlchemyError as exc:
+        _log.warning("%s: query failed — %s", name, exc)
+        return pd.DataFrame(columns=columns)
+
+
 def teammate_delta(
     engine: Engine,
     team_refs: list[str] = TEAM_REFS,
@@ -57,12 +67,7 @@ def teammate_delta(
       AND ra.position_order < {DNF_POSITION_ORDER}
       AND rb.position_order < {DNF_POSITION_ORDER}
     """
-    try:
-        with engine.connect() as conn:
-            df = pd.read_sql(text(sql), conn, params=params)
-    except SQLAlchemyError as exc:
-        _log.warning("teammate_delta: query failed — %s", exc)
-        return pd.DataFrame(columns=["driver_a", "driver_b", "mean_delta", "ci_lower", "ci_upper", "n", "p_value"])
+    df = _read(engine, "teammate_delta", sql, params, ["driver_a", "driver_b", "delta"])
 
     rows = []
     for (a, b), g in df.groupby(["driver_a", "driver_b"]):
@@ -81,9 +86,8 @@ def teammate_delta(
             n=n, p_value=round(p, 6),
         ))
 
-    if not rows:
-        return pd.DataFrame(columns=["driver_a", "driver_b", "mean_delta", "ci_lower", "ci_upper", "n", "p_value"])
-    return pd.DataFrame(rows).sort_values("mean_delta").reset_index(drop=True)
+    columns = ["driver_a", "driver_b", "mean_delta", "ci_lower", "ci_upper", "n", "p_value"]
+    return pd.DataFrame(rows, columns=columns).sort_values("mean_delta").reset_index(drop=True)
 
 
 def qualifying_race_ols(
@@ -108,16 +112,10 @@ def qualifying_race_ols(
       AND r.grid           > 0
       AND r.position_order < {DNF_POSITION_ORDER}
     """
-    try:
-        with engine.connect() as conn:
-            df = pd.read_sql(text(sql), conn, params=params)
-    except SQLAlchemyError as exc:
-        _log.warning("qualifying_race_ols: query failed — %s", exc)
-        return {"slope": None, "intercept": None, "r2": None, "p_value": None, "n": 0}, pd.DataFrame(columns=["driver", "grid", "finish"])
+    df = _read(engine, "qualifying_race_ols", sql, params, ["driver", "grid", "finish"])
 
     if len(df) < 2:
-        empty_df = pd.DataFrame(columns=["driver", "grid", "finish"])
-        return {"slope": None, "intercept": None, "r2": None, "p_value": None, "n": 0}, empty_df
+        return {"slope": None, "intercept": None, "r2": None, "p_value": None, "n": 0}, df.head(0)
 
     slope, intercept, r, p, _ = stats.linregress(df["grid"], df["finish"])
     return dict(slope=slope, intercept=intercept, r2=r ** 2, p_value=p, n=len(df)), df
@@ -162,12 +160,7 @@ def pit_stop_efficiency(
       AND p.milliseconds BETWEEN {PIT_STOP_MIN_MS} AND {PIT_STOP_MAX_MS}
       AND (:year IS NULL OR ra.year = :year)
     """
-    try:
-        with engine.connect() as conn:
-            df = pd.read_sql(text(sql), conn, params=params).dropna(subset=["z"])
-    except SQLAlchemyError as exc:
-        _log.warning("pit_stop_efficiency: query failed — %s", exc)
-        return pd.DataFrame(columns=["driver", "mean_z", "std_z", "n_stops"])
+    df = _read(engine, "pit_stop_efficiency", sql, params, ["driver", "z"]).dropna(subset=["z"])
 
     agg = (
         df.groupby("driver")["z"]
@@ -177,32 +170,47 @@ def pit_stop_efficiency(
     return agg[agg["n_stops"] >= min_stops].sort_values("mean_z").reset_index(drop=True)
 
 
-def championship_trajectory(engine: Engine, team_refs: list[str] = TEAM_REFS) -> pd.DataFrame:
-    """
-    Cumulative championship points per driver per round, all seasons.
-    Returns: year | round | driver | points | position
-    """
+def round_by_round(engine: Engine, team_refs: list[str] = TEAM_REFS) -> pd.DataFrame:
+    """One row per team entry per Grand Prix, all seasons.
+    Returns: year | round | race_name | driver | grid | position | fl_rank | race_points | points
+    race_points = Grand Prix + same-weekend sprint points; points = cumulative within the season."""
     placeholders, params = ref_params(team_refs)
     sql = f"""
     SELECT
-        ra.year, ra.round,
-        COALESCE(da.forename, '') || ' ' || COALESCE(da.surname, '') AS driver,
-        ds.points, ds.position
-    FROM driver_standings ds
-    JOIN races ra       ON ds.race_id          = ra.race_id
-    JOIN drivers da     ON ds.driver_id        = da.driver_id
-    JOIN results res    ON res.race_id         = ra.race_id
-                       AND res.driver_id       = ds.driver_id
-    JOIN constructors c ON res.constructor_id  = c.constructor_id
+        ra.year, ra.round, ra.race_name,
+        COALESCE(da.forename,'') || ' ' || COALESCE(da.surname,'') AS driver,
+        CAST(res.grid AS INTEGER) AS grid,
+        CAST(res.position_order AS INTEGER) AS position,
+        res.fastest_lap_rank AS fl_rank,
+        COALESCE(res.points, 0) + COALESCE(sp.points, 0) AS race_points
+    FROM results res
+    JOIN constructors c ON res.constructor_id = c.constructor_id
+    JOIN drivers da     ON res.driver_id       = da.driver_id
+    JOIN races ra       ON res.race_id         = ra.race_id
+    LEFT JOIN (
+        SELECT race_id, driver_id, SUM(points) AS points
+        FROM sprint_results GROUP BY race_id, driver_id
+    ) sp ON sp.race_id = res.race_id AND sp.driver_id = res.driver_id
     WHERE c.constructor_ref IN ({placeholders})
-    ORDER BY da.driver_id, ra.year, ra.round
+    ORDER BY ra.year, ra.round
     """
+    with engine.connect() as conn:
+        df = pd.read_sql(text(sql), conn, params=params)
+    df["race_points"] = df["race_points"].astype(float)
+    df["points"] = df.groupby(["driver", "year"])["race_points"].cumsum()
+    return df
+
+
+def championship_trajectory(engine: Engine, team_refs: list[str] = TEAM_REFS) -> pd.DataFrame:
+    """Cumulative points per driver per round, all seasons. driver_standings holds only each
+    season's final round, so this is built from results.
+    Returns: year | round | driver | points | position (finishing position)"""
+    columns = ["year", "round", "driver", "points", "position"]
     try:
-        with engine.connect() as conn:
-            return pd.read_sql(text(sql), conn, params=params)
+        return round_by_round(engine, team_refs)[columns]
     except SQLAlchemyError as exc:
         _log.warning("championship_trajectory: query failed — %s", exc)
-        return pd.DataFrame(columns=["year", "round", "driver", "points", "position"])
+        return pd.DataFrame(columns=columns)
 
 
 def dnf_rate_model(
@@ -233,12 +241,7 @@ def dnf_rate_model(
     GROUP BY r.driver_id, da.forename, da.surname
     HAVING races >= :min_races
     """
-    try:
-        with engine.connect() as conn:
-            df = pd.read_sql(text(sql), conn, params=params)
-    except SQLAlchemyError as exc:
-        _log.warning("dnf_rate_model: query failed — %s", exc)
-        return pd.DataFrame(columns=["driver", "races", "dnfs", "rate", "ci_lower", "ci_upper"])
+    df = _read(engine, "dnf_rate_model", sql, params, ["driver", "races", "dnfs"])
 
     dnfs = df["dnfs"].to_numpy(dtype=float)
     races = df["races"].to_numpy(dtype=float)
@@ -278,14 +281,7 @@ def tyre_degradation(
       AND l.tyre_life    > 1
       AND l.track_status = '1'
     """
-    try:
-        with engine.connect() as conn:
-            df = pd.read_sql(text(sql), conn, params=params)
-    except SQLAlchemyError as exc:
-        _log.warning("tyre_degradation: query failed — %s", exc)
-        return pd.DataFrame(columns=["driver", "compound", "deg_rate_s", "r2", "n"])
-    if df.empty:
-        return pd.DataFrame(columns=["driver", "compound", "deg_rate_s", "r2", "n"])
+    df = _read(engine, "tyre_degradation", sql, params, ["driver", "compound", "tyre_life", "lap_time_s"])
 
     rows = []
     for (driver, compound), g in df.groupby(["driver", "compound"]):
@@ -298,9 +294,7 @@ def tyre_degradation(
             deg_rate_s=round(slope, 4), r2=round(r_val ** 2, 3), n=len(g),
         ))
 
-    if not rows:
-        return pd.DataFrame(columns=["driver", "compound", "deg_rate_s", "r2", "n"])
-    return pd.DataFrame(rows).sort_values(["compound", "deg_rate_s"]).reset_index(drop=True)
+    return pd.DataFrame(rows, columns=["driver", "compound", "deg_rate_s", "r2", "n"]).sort_values(["compound", "deg_rate_s"]).reset_index(drop=True)
 
 
 def pit_strategy(
@@ -314,9 +308,7 @@ def pit_strategy(
     Sorted by finish position then stint number.
     """
     placeholders, params = ref_params(team_refs)
-    year_clause = "AND ra.year = :year" if year else ""
-    if year:
-        params["year"] = year
+    params["year"] = year
     sql = f"""
     WITH team_cons AS (
         SELECT constructor_id FROM constructors
@@ -327,8 +319,9 @@ def pit_strategy(
         FROM laps l
         JOIN results res ON l.race_id   = res.race_id
                        AND l.driver_id = res.driver_id
+        JOIN races ra ON l.race_id = ra.race_id
         WHERE res.constructor_id IN (SELECT constructor_id FROM team_cons)
-          {year_clause}
+          AND (:year IS NULL OR ra.year = :year)
         ORDER BY l.race_id DESC
         LIMIT 1
     )
@@ -355,15 +348,10 @@ def pit_strategy(
              l.stint, l.compound, res.position_order
     ORDER BY finish_pos, l.stint
     """
-    try:
-        with engine.connect() as conn:
-            return pd.read_sql(text(sql), conn, params=params)
-    except SQLAlchemyError as exc:
-        _log.warning("pit_strategy: query failed — %s", exc)
-        return pd.DataFrame(columns=[
-            "race_name", "year", "driver", "stint", "compound",
-            "start_lap", "end_lap", "stint_laps", "finish_pos",
-        ])
+    return _read(engine, "pit_strategy", sql, params, [
+        "race_name", "year", "driver", "stint", "compound",
+        "start_lap", "end_lap", "stint_laps", "finish_pos",
+    ])
 
 
 def sector_deltas(
@@ -398,9 +386,4 @@ def sector_deltas(
     HAVING COUNT(*) >= :min_laps
     ORDER BY s1_mean + s2_mean + s3_mean
     """
-    try:
-        with engine.connect() as conn:
-            return pd.read_sql(text(sql), conn, params=params)
-    except SQLAlchemyError as exc:
-        _log.warning("sector_deltas: query failed — %s", exc)
-        return pd.DataFrame(columns=["driver", "s1_mean", "s2_mean", "s3_mean", "n"])
+    return _read(engine, "sector_deltas", sql, params, ["driver", "s1_mean", "s2_mean", "s3_mean", "n"])

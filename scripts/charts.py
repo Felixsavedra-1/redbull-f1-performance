@@ -8,7 +8,7 @@ import matplotlib.ticker as mticker
 
 _PALETTE = [
     "#1E41FF", "#D6203F", "#9DA3A8", "#ECE5D5",
-    "#00B4FF", "#FF6B35", "#C8FF00", "#7E858B",
+    "#00B4FF", "#FF6B35", "#C8FF00", "#7E858B", "#B388FF",
 ]
 
 _RC: dict = {
@@ -117,14 +117,15 @@ def championship(
         ax.set_xlabel("Round", fontsize=8)
         ax.set_ylabel("Points", fontsize=8)
         ax.set_ylim(bottom=0)
+        ax.xaxis.set_major_locator(mticker.MaxNLocator(integer=True))
         ax.tick_params(labelsize=8)
 
     for ax in axes[len(years):]:
         ax.set_visible(False)
 
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper right", fontsize=8,
-               frameon=False, bbox_to_anchor=(1.0, 1.0))
+    lines = {line.get_label(): line for ax in axes for line in ax.get_lines()}
+    fig.legend(lines.values(), lines.keys(), loc="upper center", fontsize=9, ncol=len(lines),
+               frameon=False, bbox_to_anchor=(0.5, 0))
     fig.suptitle(f"{team_name}  —  Championship Progression",
                  fontsize=13, fontweight="semibold", y=1.01)
     fig.tight_layout()

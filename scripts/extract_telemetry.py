@@ -17,7 +17,6 @@ from collections import defaultdict
 
 import fastf1
 import pandas as pd
-import requests
 from sqlalchemy import create_engine, text
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -119,16 +118,10 @@ def extract_all(
     end_year: int = DEFAULT_END_YEAR,
 ) -> int:
     """Extract FastF1 lap data for team drivers → laps table. Returns total rows written."""
-    fastf1.Cache.enable_cache(_CACHE_DIR)
     os.makedirs(_CACHE_DIR, exist_ok=True)
+    fastf1.Cache.enable_cache(_CACHE_DIR)
 
     races, driver_map, race_to_codes = _load_maps(engine, start_year, end_year)
-
-    with engine.begin() as conn:
-        conn.execute(text(
-            "DELETE FROM laps WHERE race_id IN "
-            "(SELECT race_id FROM races WHERE year BETWEEN :y1 AND :y2)"
-        ), {"y1": start_year, "y2": end_year})
 
     total = 0
     for race in races.itertuples(index=False):
@@ -147,15 +140,13 @@ def extract_all(
             issues = validate_dataframe("laps", df)
             if issues:
                 _log.warning("  %s R%02d — schema validation issues: %s", year, rnd, issues)
-            df.to_sql("laps", engine, if_exists="append", index=False)
+            with engine.begin() as conn:
+                conn.execute(text("DELETE FROM laps WHERE race_id = :id"), {"id": race_id})
+                df.to_sql("laps", conn, if_exists="append", index=False)
             total += len(df)
             _log.info("  %s R%02d — %s laps loaded.", year, rnd, len(df))
-        except requests.exceptions.RequestException as exc:
-            _log.warning("  %s R%02d — network error, skipped: %s.", year, rnd, exc)
-        except (KeyError, ValueError, TypeError) as exc:
-            _log.warning("  %s R%02d — data error, skipped: %s.", year, rnd, exc)
         except Exception as exc:
-            _log.warning("  %s R%02d — unexpected error, skipped: %s.", year, rnd, exc)
+            _log.warning("  %s R%02d — skipped, %s: %s.", year, rnd, type(exc).__name__, exc)
 
     _log.info("Telemetry extraction complete: %s total laps.", total)
     return total

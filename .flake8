@@ -12,5 +12,3 @@ extend-ignore =
 per-file-ignores =
     # Test files: allow longer lines for assertion messages
     tests/*.py: E501
-    # dashboard.py is a large generated HTML/JS template module; relax blank-line spacing there
-    scripts/dashboard.py: E303,E305

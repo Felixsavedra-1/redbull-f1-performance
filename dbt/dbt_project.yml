@@ -13,7 +13,7 @@ models:
     marts:
       +materialized: table
 
-# Mirrors scripts/constants.py CONSTRUCTOR_ID / DNF_POSITION_ORDER — keep both in sync.
+# Mirrors TEAM_REFS and DNF_POSITION_ORDER in scripts/constants.py.
 vars:
-  constructor_id: 9
+  team_ref: red_bull
   dnf_position_order: 999

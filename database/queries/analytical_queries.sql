@@ -1,14 +1,8 @@
--- Oracle Red Bull Racing F1 Performance Analysis Queries
--- All queries accept :cid as a bind parameter for the constructor ID.
--- position_order = 999 is the sentinel for non-finishers (DNF/DSQ).
+-- The queries in analytical_queries.yaml with the team filled in, for direct use in a SQL client.
 
--- ============================================================
--- 0. DRIVER SUMMARY (Red Bull family: main team + junior team)
--- ============================================================
-
--- Career stats per driver for Red Bull Racing (2020-2025)
+-- driver_summary
 SELECT
-    d.forename || ' ' || d.surname AS driver,
+    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver,
     GROUP_CONCAT(DISTINCT con.constructor_name) AS team,
     COUNT(DISTINCT r.year) AS seasons,
     COUNT(*) AS races,
@@ -23,36 +17,29 @@ FROM results res
 JOIN races        r   ON res.race_id        = r.race_id
 JOIN drivers      d   ON res.driver_id      = d.driver_id
 JOIN constructors con ON res.constructor_id = con.constructor_id
-WHERE con.constructor_ref = 'red_bull'
+WHERE con.constructor_ref IN ('red_bull')
 GROUP BY d.driver_id, d.forename, d.surname
 ORDER BY points DESC;
 
--- ============================================================
--- 1. TEAM PERFORMANCE OVERVIEW
--- ============================================================
-
+-- team_performance_overview
 SELECT
     r.year AS season,
     SUM(res.points) AS total_points,
     COUNT(CASE WHEN res.position = 1  THEN 1 END) AS wins,
     COUNT(CASE WHEN res.position <= 3 THEN 1 END) AS podiums,
-    COUNT(*) AS total_races,
+    COUNT(DISTINCT res.race_id) AS total_races,
     ROUND(AVG(CASE WHEN res.position_order < 999 THEN res.position_order END), 2) AS avg_finish_position,
-    ROUND(COUNT(CASE WHEN res.position = 1 THEN 1 END) * 100.0 / COUNT(*), 2) AS win_percentage
+    ROUND(COUNT(CASE WHEN res.position = 1 THEN 1 END) * 100.0 / COUNT(DISTINCT res.race_id), 2) AS win_percentage
 FROM results res
 JOIN races r ON res.race_id = r.race_id
-WHERE res.constructor_id = :cid
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY r.year
 ORDER BY r.year DESC;
 
--- ============================================================
--- 2. DRIVER PERFORMANCE COMPARISON
--- ============================================================
-
--- Head-to-head by season
+-- driver_performance_comparison
 SELECT
     r.year AS season,
-    d.forename || ' ' || d.surname AS driver_name,
+    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver_name,
     COUNT(*) AS races,
     SUM(res.points) AS total_points,
     COUNT(CASE WHEN res.position = 1   THEN 1 END) AS wins,
@@ -63,15 +50,16 @@ SELECT
 FROM results res
 JOIN races   r ON res.race_id  = r.race_id
 JOIN drivers d ON res.driver_id = d.driver_id
-WHERE res.constructor_id = :cid
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY r.year, d.driver_id, d.forename, d.surname
 ORDER BY r.year DESC, total_points DESC;
 
--- Qualifying vs race performance
+-- qualifying_vs_race_performance
 SELECT
-    d.forename || ' ' || d.surname AS driver_name,
+    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver_name,
     r.year,
-    COUNT(*) AS races,
+    COUNT(*) AS races_started,
+    COUNT(q.position) AS races_with_qualifying,
     ROUND(AVG(q.position), 2) AS avg_qual_position,
     ROUND(AVG(CASE WHEN res.position_order < 999 THEN res.position_order END), 2) AS avg_race_position,
     ROUND(AVG(CASE WHEN res.position_order < 999
@@ -81,157 +69,150 @@ FROM results res
 JOIN races      r ON res.race_id  = r.race_id
 JOIN drivers    d ON res.driver_id = d.driver_id
 LEFT JOIN qualifying q ON res.race_id = q.race_id AND res.driver_id = q.driver_id
-WHERE res.constructor_id = :cid
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY d.driver_id, d.forename, d.surname, r.year
 ORDER BY r.year DESC, avg_race_position;
 
--- ============================================================
--- 3. CIRCUIT PERFORMANCE ANALYSIS
--- ============================================================
-
--- Min 3 appearances
+-- circuit_performance_analysis
 SELECT
     c.circuit_name,
     c.country,
-    COUNT(*) AS races_held,
+    COUNT(DISTINCT res.race_id) AS races_held,
     COUNT(CASE WHEN res.position = 1  THEN 1 END) AS wins,
     COUNT(CASE WHEN res.position <= 3 THEN 1 END) AS podiums,
     ROUND(AVG(CASE WHEN res.position_order < 999 THEN res.position_order END), 2) AS avg_finish,
     SUM(res.points) AS total_points,
-    ROUND(AVG(res.points), 2) AS avg_points_per_race,
-    ROUND(COUNT(CASE WHEN res.position = 1 THEN 1 END) * 100.0 / COUNT(*), 2) AS win_rate
+    ROUND(SUM(res.points) / COUNT(DISTINCT res.race_id), 2) AS avg_points_per_race,
+    ROUND(COUNT(CASE WHEN res.position = 1 THEN 1 END) * 100.0 / COUNT(DISTINCT res.race_id), 2) AS win_rate
 FROM results res
 JOIN races    r ON res.race_id  = r.race_id
 JOIN circuits c ON r.circuit_id = c.circuit_id
-WHERE res.constructor_id = :cid
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY c.circuit_id, c.circuit_name, c.country
-HAVING COUNT(*) >= 3
+HAVING COUNT(DISTINCT res.race_id) >= 3
 ORDER BY avg_points_per_race DESC
 LIMIT 15;
 
--- ============================================================
--- 4. PIT STOP ANALYSIS
--- ============================================================
-
--- std_dev_ms: sqrt(E[x²] - E[x]²) — SQLite-compatible stddev
+-- pit_stop_efficiency
 SELECT
     r.year AS season,
-    d.forename || ' ' || d.surname AS driver_name,
+    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver_name,
     COUNT(*) AS total_stops,
     MIN(ps.milliseconds) AS fastest_stop_ms,
     ROUND(AVG(ps.milliseconds), 0) AS avg_stop_ms,
-    MAX(ps.milliseconds) AS slowest_stop_ms,
-    ROUND(SQRT(AVG(ps.milliseconds * ps.milliseconds) - AVG(ps.milliseconds) * AVG(ps.milliseconds)), 0) AS std_dev_ms
+    MAX(ps.milliseconds) AS slowest_stop_ms
 FROM pit_stops ps
-JOIN races   r   ON ps.race_id   = r.race_id
+JOIN races   r   ON ps.race_id  = r.race_id
 JOIN drivers d   ON ps.driver_id = d.driver_id
-JOIN results res ON ps.race_id   = res.race_id AND ps.driver_id = res.driver_id
-WHERE res.constructor_id = :cid
+JOIN results res ON ps.race_id  = res.race_id AND ps.driver_id = res.driver_id
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY r.year, d.driver_id, d.forename, d.surname
 ORDER BY r.year DESC, avg_stop_ms;
 
--- Top 10 fastest stops
+-- fastest_pit_stops
 SELECT
     r.year,
     r.race_name,
-    d.forename || ' ' || d.surname AS driver_name,
+    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver_name,
     ps.stop AS stop_number,
     ps.lap,
     ps.duration,
     ps.milliseconds
 FROM pit_stops ps
-JOIN races   r   ON ps.race_id   = r.race_id
+JOIN races   r   ON ps.race_id  = r.race_id
 JOIN drivers d   ON ps.driver_id = d.driver_id
-JOIN results res ON ps.race_id   = res.race_id AND ps.driver_id = res.driver_id
-WHERE res.constructor_id = :cid
+JOIN results res ON ps.race_id  = res.race_id AND ps.driver_id = res.driver_id
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 ORDER BY ps.milliseconds
 LIMIT 10;
 
--- ============================================================
--- 5. CHAMPIONSHIP PROGRESSION
--- ============================================================
-
+-- championship_progression
+WITH scored AS (
+    SELECT race_id, constructor_id, points FROM results
+    UNION ALL
+    SELECT race_id, constructor_id, points FROM sprint_results
+),
+by_round AS (
+    SELECT r.race_id, r.year, r.round, r.race_name, s.constructor_id, SUM(s.points) AS points_gained
+    FROM scored s
+    JOIN races r ON s.race_id = r.race_id
+    WHERE s.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
+    GROUP BY r.race_id, r.year, r.round, r.race_name, s.constructor_id
+)
 SELECT
-    cs.race_id,
-    r.year,
-    r.round,
-    r.race_name,
-    cs.position AS championship_position,
-    cs.points AS points_accumulated,
-    cs.wins AS wins_accumulated,
-    LAG(cs.points) OVER (PARTITION BY r.year ORDER BY r.round) AS prev_points,
-    cs.points - LAG(cs.points) OVER (PARTITION BY r.year ORDER BY r.round) AS points_gained
-FROM constructor_standings cs
-JOIN races r ON cs.race_id = r.race_id
-WHERE cs.constructor_id = :cid
-ORDER BY r.year DESC, r.round;
+    b.race_id, b.year, b.round, b.race_name, b.points_gained,
+    SUM(b.points_gained) OVER (PARTITION BY b.constructor_id, b.year ORDER BY b.round) AS points_accumulated,
+    cs.position AS final_position
+FROM by_round b
+LEFT JOIN constructor_standings cs ON cs.race_id = b.race_id AND cs.constructor_id = b.constructor_id
+ORDER BY b.year DESC, b.round;
 
+-- driver_championship_battle
+WITH scored AS (
+    SELECT race_id, driver_id, constructor_id, points FROM results
+    UNION ALL
+    SELECT race_id, driver_id, constructor_id, points FROM sprint_results
+),
+by_round AS (
+    SELECT r.race_id, r.year, r.round, r.race_name, s.driver_id, SUM(s.points) AS points_gained
+    FROM scored s
+    JOIN races r ON s.race_id = r.race_id
+    WHERE s.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
+    GROUP BY r.race_id, r.year, r.round, r.race_name, s.driver_id
+)
 SELECT
-    ds.race_id,
-    r.year,
-    r.round,
-    r.race_name,
-    d.forename || ' ' || d.surname AS driver_name,
-    ds.position AS championship_position,
-    ds.points AS points_accumulated,
-    ds.wins AS wins_accumulated
-FROM driver_standings ds
-JOIN races   r   ON ds.race_id   = r.race_id
-JOIN drivers d   ON ds.driver_id = d.driver_id
-JOIN results res ON ds.race_id   = res.race_id AND ds.driver_id = res.driver_id
-WHERE res.constructor_id = :cid
-ORDER BY r.year DESC, r.round, ds.position;
+    b.race_id, b.year, b.round, b.race_name,
+    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver_name,
+    b.points_gained,
+    SUM(b.points_gained) OVER (PARTITION BY b.driver_id, b.year ORDER BY b.round) AS points_accumulated,
+    ds.position AS final_position
+FROM by_round b
+JOIN drivers d ON b.driver_id = d.driver_id
+LEFT JOIN driver_standings ds ON ds.race_id = b.race_id AND ds.driver_id = b.driver_id
+ORDER BY b.year DESC, b.round, points_accumulated DESC;
 
--- ============================================================
--- 6. FASTEST LAPS ANALYSIS
--- ============================================================
-
+-- fastest_laps_analysis
 SELECT
     r.year AS season,
-    d.forename || ' ' || d.surname AS driver_name,
+    COALESCE(d.forename, '') || ' ' || COALESCE(d.surname, '') AS driver_name,
     COUNT(CASE WHEN res.fastest_lap_rank = 1 THEN 1 END) AS fastest_laps,
     COUNT(*) AS total_races,
     ROUND(COUNT(CASE WHEN res.fastest_lap_rank = 1 THEN 1 END) * 100.0 / COUNT(*), 2) AS fastest_lap_percentage
 FROM results res
 JOIN races   r ON res.race_id  = r.race_id
 JOIN drivers d ON res.driver_id = d.driver_id
-WHERE res.constructor_id = :cid
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY r.year, d.driver_id, d.forename, d.surname
 HAVING COUNT(CASE WHEN res.fastest_lap_rank = 1 THEN 1 END) > 0
 ORDER BY r.year DESC, fastest_laps DESC;
 
--- ============================================================
--- 7. RELIABILITY ANALYSIS
--- ============================================================
-
+-- reliability_analysis
 SELECT
     r.year AS season,
-    COUNT(*) AS total_races,
+    COUNT(DISTINCT res.race_id) AS total_races,
+    COUNT(*) AS entries,
     COUNT(CASE WHEN res.position_order = 999 THEN 1 END) AS dnfs,
     ROUND(COUNT(CASE WHEN res.position_order = 999 THEN 1 END) * 100.0 / COUNT(*), 2) AS dnf_percentage,
     COUNT(CASE WHEN res.position_order < 999 THEN 1 END) AS finishes,
     ROUND(COUNT(CASE WHEN res.position_order < 999 THEN 1 END) * 100.0 / COUNT(*), 2) AS finish_rate
 FROM results res
 JOIN races r ON res.race_id = r.race_id
-WHERE res.constructor_id = :cid
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY r.year
 ORDER BY r.year DESC;
 
--- Most common outcomes / failure modes
+-- failure_modes
 SELECT
     res.status,
     COUNT(*) AS occurrences,
-    ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM results WHERE constructor_id = :cid), 2) AS percentage
+    ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER (), 2) AS percentage
 FROM results res
-WHERE res.constructor_id = :cid
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
 GROUP BY res.status
 ORDER BY occurrences DESC
 LIMIT 10;
 
--- ============================================================
--- 8. RACE START ANALYSIS
--- ============================================================
-
+-- race_start_analysis
 SELECT
     res.grid AS starting_position,
     COUNT(*) AS races_started,
@@ -241,26 +222,28 @@ SELECT
     ROUND(AVG(CASE WHEN res.position_order < 999
                    THEN CAST(res.grid AS INTEGER) - CAST(res.position_order AS INTEGER) END), 2) AS avg_positions_gained
 FROM results res
-WHERE res.constructor_id = :cid
+WHERE res.constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
   AND res.grid > 0
   AND res.position IS NOT NULL
 GROUP BY res.grid
 ORDER BY res.grid;
 
--- ============================================================
--- 9. KEY PERFORMANCE INDICATORS
--- ============================================================
-
-SELECT 'Total Races'             AS metric, COUNT(*) AS value                                                    FROM results WHERE constructor_id = :cid
+-- key_performance_indicators
+WITH entries AS (
+    SELECT race_id, position, position_order, points
+    FROM results
+    WHERE constructor_id IN (SELECT constructor_id FROM constructors WHERE constructor_ref IN ('red_bull'))
+)
+SELECT 'Total Races' AS metric, COUNT(DISTINCT race_id) AS value FROM entries
 UNION ALL
-SELECT 'Total Wins',             COUNT(*)                                                                         FROM results WHERE constructor_id = :cid AND position = 1
+SELECT 'Total Wins', COUNT(*) FROM entries WHERE position = 1
 UNION ALL
-SELECT 'Total Podiums',          COUNT(*)                                                                         FROM results WHERE constructor_id = :cid AND position <= 3
+SELECT 'Total Podiums', COUNT(*) FROM entries WHERE position <= 3
 UNION ALL
-SELECT 'Total Points',           SUM(points)                                                                      FROM results WHERE constructor_id = :cid
+SELECT 'Total Points', SUM(points) FROM entries
 UNION ALL
-SELECT 'Avg Finish Position',    ROUND(AVG(CASE WHEN position_order < 999 THEN position_order END), 2)           FROM results WHERE constructor_id = :cid
+SELECT 'Average Finish Position', ROUND(AVG(CASE WHEN position_order < 999 THEN position_order END), 2) FROM entries
 UNION ALL
-SELECT 'Win Rate %',             ROUND(COUNT(CASE WHEN position = 1 THEN 1 END) * 100.0 / COUNT(*), 2)          FROM results WHERE constructor_id = :cid
+SELECT 'Win Rate %', ROUND(COUNT(CASE WHEN position = 1 THEN 1 END) * 100.0 / COUNT(DISTINCT race_id), 2) FROM entries
 UNION ALL
-SELECT 'DNF Rate %',             ROUND(COUNT(CASE WHEN position_order = 999 THEN 1 END) * 100.0 / COUNT(*), 2)  FROM results WHERE constructor_id = :cid;
+SELECT 'DNF Rate %', ROUND(COUNT(CASE WHEN position_order = 999 THEN 1 END) * 100.0 / COUNT(*), 2) FROM entries;

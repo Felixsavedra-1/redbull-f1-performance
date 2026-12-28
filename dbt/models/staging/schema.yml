@@ -5,6 +5,7 @@ sources:
     schema: main
     tables:
       - name: results
+      - name: sprint_results
       - name: races
       - name: drivers
       - name: constructors

@@ -6,20 +6,16 @@ import pandas as pd
 import yaml
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from logging_utils import setup_logging, format_table
-from constants import CONSTRUCTOR_ID, TEAM_REFS
-from load_data import _build_connection_string
-
-try:
-    from config import DB_CONFIG, DATA_PATHS
-except ImportError:
-    DB_CONFIG = {"type": "sqlite", "filename": "f1_analytics.db"}
-    DATA_PATHS = {"processed_data": "data/processed/"}
+from analytics import ref_params
+from constants import TEAM_REFS
+from load_data import _build_connection_string, DB_CONFIG, DATA_PATHS
 
 logger = setup_logging()
 
@@ -32,16 +28,10 @@ def create_db_connection(config: dict | None = None) -> Engine:
     return create_engine(_build_connection_string(config or DB_CONFIG))
 
 
-def execute_query(
-    engine: Engine, query_name: str, query_text: str, params: dict | None = None
-) -> pd.DataFrame | None:
-    try:
-        with engine.connect() as conn:
-            df = pd.read_sql(text(query_text), conn, params=params)
-        return df
-    except Exception as e:
-        logger.error("Error executing %s: %s", query_name, e)
-        return None
+def run_query(engine: Engine, query_text: str, team_refs: list[str] = TEAM_REFS) -> pd.DataFrame:
+    placeholders, params = ref_params(team_refs)
+    with engine.connect() as conn:
+        return pd.read_sql(text(query_text.replace("{team_refs}", placeholders)), conn, params=params)
 
 
 def export_results(df: pd.DataFrame, filename: str, output_path: str | None = None) -> None:
@@ -75,13 +65,6 @@ def main() -> None:
     )
 
     args = parser.parse_args()
-    engine = create_db_connection()
-    ref_placeholders = ", ".join(f":r{i}" for i in range(len(TEAM_REFS)))
-    ref_params = {f"r{i}": r for i, r in enumerate(TEAM_REFS)}
-    params = {"cid": CONSTRUCTOR_ID, **ref_params}
-
-    _is_duckdb = (DB_CONFIG or {}).get("type") == "duckdb"
-
     queries = load_queries_from_yaml(args.file)
 
     if args.list:
@@ -91,6 +74,7 @@ def main() -> None:
         return
 
     if args.query:
+        engine = create_db_connection()
         targets = list(queries.items()) if args.query == "all" else [(args.query, queries.get(args.query))]
 
         for query_name, query_text in targets:
@@ -99,17 +83,13 @@ def main() -> None:
                 continue
 
             logger.info("Executing %s...", query_name)
-            resolved = query_text.replace("{team_refs}", ref_placeholders)
-            if _is_duckdb:
-                resolved = resolved.replace(
-                    "GROUP_CONCAT(DISTINCT ", "STRING_AGG(DISTINCT "
-                ).replace(
-                    "STRING_AGG(DISTINCT con.constructor_name)",
-                    "STRING_AGG(DISTINCT con.constructor_name, ',')",
-                )
-            df = execute_query(engine, query_name, resolved, params=params)
+            try:
+                df = run_query(engine, query_text)
+            except SQLAlchemyError as exc:
+                logger.error("Error executing %s: %s", query_name, exc)
+                continue
 
-            if df is not None and not df.empty:
+            if not df.empty:
                 headers = list(df.columns)
                 rows = df.values.tolist()
                 right_cols = {i for i, col in enumerate(df.columns) if pd.api.types.is_numeric_dtype(df[col])}
