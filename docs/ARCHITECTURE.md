@@ -60,3 +60,10 @@ Key relationships:
 - `results.driver_id -> drivers.driver_id`
 - `results.constructor_id -> constructors.constructor_id`
 - `qualifying`, `pit_stops`, and `laps` share `race_id` and `driver_id` with `results`
+
+The table definitions are in `database/schema/`.
+
+## Other Commands
+
+- `python scripts/run_queries.py --list` lists the ready-made SQL queries.
+- `run_pipeline.py --skip-extract`, `--skip-transform` and `--skip-load` skip a step.
