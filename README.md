@@ -6,13 +6,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Felixsavedra-1/redbullracing-performance/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Felixsavedra-1/redbullracing-performance/ci.yml?branch=main&style=flat-square&label=tests&labelColor=0A0A0B" alt="Test status"></a>
+  <a href="https://github.com/Felixsavedra-1/redbull-f1-performance/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Felixsavedra-1/redbull-f1-performance/ci.yml?branch=main&style=flat-square&label=tests&labelColor=0A0A0B" alt="Test status"></a>
   <a href="requirements.txt"><img src="https://img.shields.io/badge/Python_3.11-0A0A0B?style=flat-square&logo=python" alt="Python 3.11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0A0A0B?style=flat-square&labelColor=0A0A0B" alt="MIT license"></a>
 </p>
 
 <p align="center">
-  <a href="https://felixsavedra-1.github.io/redbullracing-performance/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/launch.gif"><img src="docs/launch-light.gif" width="220" alt="Launch the live dashboard and game"></picture><br>
+  <a href="https://felixsavedra-1.github.io/redbull-f1-performance/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/launch.gif"><img src="docs/launch-light.gif" width="220" alt="Launch the live dashboard and game"></picture><br>
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/launch-text.svg"><img src="docs/launch-text-light.svg" width="220" alt="click to launch"></picture></a><br>
   <sub>game mode is desktop only</sub>
 </p>
@@ -23,11 +23,11 @@
 
 ## Quick start
 
-Open the [live page](https://felixsavedra-1.github.io/redbullracing-performance/), or build it yourself:
+Open the [live page](https://felixsavedra-1.github.io/redbull-f1-performance/), or build it yourself:
 
 ```bash
-git clone https://github.com/Felixsavedra-1/redbullracing-performance.git
-cd redbullracing-performance
+git clone https://github.com/Felixsavedra-1/redbull-f1-performance.git
+cd redbull-f1-performance
 pip install -r requirements.txt
 cp scripts/config.example.py scripts/config.py
 
