@@ -1,8 +1,7 @@
 # Red Bull Racing F1 Analytics
 
 <p align="center">
-  <img src="docs/dashboard.gif" width="100%" alt="The analytics dashboard, switching from all seasons to 2026, then the championship, qualifying, race pace, team-mate, pit stop and tyre strategy charts">
-  <img src="docs/game.gif" width="100%" alt="The race game: lights out on the grid, the hairpin, a chase through Tokyo at night and the cockpit">
+  <img src="docs/preview.gif" width="100%" alt="A smooth scroll through the 2026 season on the analytics dashboard and back up, then a press of Start Race into the game: lights out on the grid, the hairpin, a chase through Tokyo at night and the cockpit">
 </p>
 
 <p align="center">
